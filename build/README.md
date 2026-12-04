@@ -23,4 +23,4 @@ The first build downloads upstream artifacts. Running a packaged desktop build u
 
 The driver download uses Maven publisher checksums. Runtime downloads are checked against the versions and digests in the build script. Distribution hashes are written to `SHA256SUMS.txt`.
 
-To publish an update, create a draft release matching the application version and dispatch **Build release downloads** on the main branch. The workflow verifies both bundled apps and attaches the platform downloads, Codex bundle, and checksums. Publish the draft after checking its assets.
+To publish an update, create a draft release matching the application version and set its target to the exact Git commit and dispatch **Build release downloads** on the main branch. The workflow verifies both bundled apps and attaches the platform downloads, Codex bundle, and checksums. Publish the draft after checking its assets.

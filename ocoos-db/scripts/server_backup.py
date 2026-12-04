@@ -51,7 +51,8 @@ def client(names, directory=None):
         binary = name + (".exe" if os.name == "nt" else "")
         candidate = folder / binary if folder else shutil.which(binary)
         if candidate and Path(candidate).is_file():
-            return str(Path(candidate).resolve())
+            # Distribution wrappers such as pg_wrapper select their command by the invoked name.
+            return os.path.abspath(candidate)
     raise DatabaseError(f"Install the vendor client or select its bin directory. Required tool: {names[0]}.")
 
 
@@ -116,7 +117,8 @@ def native_context(settings, binary):
             conf.write_text("[client]\n" + "".join(f"{key}={opt(value)}\n" for key, value in values.items()), encoding="utf-8")
             conf.chmod(0o600)
             options = ["--defaults-file=" + str(conf)]
-            if "mariadb" in Path(binary).stem.lower():
+            names = (Path(binary).stem, Path(binary).resolve().stem)
+            if any("mariadb" in name.lower() for name in names):
                 options.extend(["--ssl", "--ssl-verify-server-cert"] if tls else ["--skip-ssl"])
             else:
                 options.append("--ssl-mode=" + ("VERIFY_IDENTITY" if tls else "DISABLED"))
@@ -193,19 +195,21 @@ def native_restore(settings, source, directory=None, *, apply=False, trusted=Fal
     else:
         restore = client(("mariadb", "mysql"), directory)
         with native_context(settings, restore) as (options, env, database, timeout, password):
-            database_args = [*options, "--database=" + database, "--batch", "--skip-column-names", "--skip-reconnect"]
+            database_args = [*options, "--batch", "--skip-column-names", "--skip-reconnect"]
             check = (
                 "SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE())"
                 " + (SELECT count(*) FROM information_schema.routines WHERE routine_schema=DATABASE())"
                 " + (SELECT count(*) FROM information_schema.events WHERE event_schema=DATABASE())"
             )
-            count = run_tool(restore, [*database_args, "--execute=" + check],
+            count = run_tool(restore, [*database_args, "--execute=" + check, "--", database],
                              env, timeout=min(timeout, 120), password=password)
             if count != "0":
                 raise DatabaseError("The MySQL / MariaDB destination is not empty. Select a new database.")
             with source.open("rb") as data:
                 try:
-                    run_tool(restore, [*database_args, "--binary-mode", "--local-infile=0", "--one-database"],
+                    # MariaDB requires a positional database with --one-database to apply the dump.
+                    run_tool(restore, [*database_args, "--binary-mode", "--local-infile=0",
+                                       "--one-database", "--", database],
                              env, timeout=timeout, password=password, file_input=data)
                 except DatabaseError as error:
                     raise DatabaseError(f"{error} Some statements may have committed. Inspect the destination before retrying.") from error
