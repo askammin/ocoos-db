@@ -32,6 +32,23 @@ async function main() {
     assert.equal(products.verify.rows.length,14);
     assert.equal(products.verify.rows[0][1],'Avery Cole');
     assert.ok('h2' in products.capabilities.drivers);
+    await page.getByRole('button',{name:'Administration',exact:true}).click();
+    await page.getByRole('heading',{name:'Database overview'}).waitFor();
+    const native = await page.evaluate(async paths => {
+      const run = (action,args) => window.ocoos.run({id:crypto.randomUUID(),action,args});
+      const source = {path:paths.sample};
+      const integrity = await run('maintenance',{source,operation:'integrity'});
+      await run('backup',{source,output:paths.backup});
+      await run('restore',{backup:paths.backup,output:paths.restored,apply:true});
+      const data = await run('query',{source:{path:paths.restored},sql:'SELECT count(*) FROM roster'});
+      const ocr = paths.scan ? await run('open-document',{source:{path:paths.scan,report_mode:'ocr-table',ocr_columns:'45',ocr_header:true}}) : null;
+      return {integrity,data,ocr};
+    },{sample:path.join(directory,'Ocoos Demo.sqlite'),backup:path.join(directory,'backup.sqlite'),
+       restored:path.join(directory,'restored.sqlite'),scan:process.env.OCOOS_SCAN_FIXTURE});
+    assert.deepEqual(native.integrity.rows,[['ok']]);
+    assert.deepEqual(native.data.rows,[[14]]);
+    if (native.ocr) assert.deepEqual(native.ocr.result.rows.map(row => row[1]),['17','29','38']);
+
     await page.getByRole('button',{name:'Prepare',exact:true}).click();
     await page.getByRole('button',{name:'Add input',exact:true}).click();
     await page.locator('#dialog-form [name="table"]').selectOption({label:'main.roster'});

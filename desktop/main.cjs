@@ -19,7 +19,7 @@ const renderer = path.join(__dirname, 'index.html');
 const children = new Map();
 const allowedOperations = new Set([
   'capabilities', 'detect', 'tables', 'describe', 'query', 'profile', 'explain', 'format',
-  'export', 'transfer', 'schema-compare', 'compare', 'workflow', 'backup', 'health', 'edit'
+  'export', 'transfer', 'schema-compare', 'compare', 'workflow', 'backup', 'restore', 'admin', 'maintenance', 'open-document', 'health', 'edit'
 ]);
 let mainWindow;
 
@@ -169,10 +169,14 @@ app.whenReady().then(() => {
   handle('ocoos-cancel', id => children.get(id)?.kill() || false);
   handle('ocoos-open', async kind => {
     const jar = kind === 'jar';
+    const directory = kind === 'directory';
     const singleFilter = kind === 'recipe' ? [{name: 'Ocoos workflow', extensions: ['json']}] :
+      kind === 'backup' ? [{name: 'Native backups', extensions: ['sqlite','sqlite3','db','duckdb','ddb','zip','dump','sql','backup']}, {name: 'All files', extensions: ['*']}] :
       jar ? [{name: 'JDBC libraries', extensions: ['jar']}] : [sourceFilter, {name: 'All files', extensions: ['*']}];
-    const result = await dialog.showOpenDialog(mainWindow, {title: jar ? 'Choose JDBC libraries' : 'Open a file',
-      properties: ['openFile', ...(jar ? ['multiSelections'] : [])], filters: singleFilter});
+    const result = await dialog.showOpenDialog(mainWindow,
+      {title: directory ? 'Choose the database client directory' : jar ? 'Choose JDBC libraries' : 'Open a file',
+       properties: directory ? ['openDirectory'] : ['openFile', ...(jar ? ['multiSelections'] : [])],
+       ...(directory ? {} : {filters:singleFilter})});
     return result.canceled ? null : (jar ? result.filePaths : result.filePaths[0]);
   });
   handle('ocoos-save-dialog', async ({title, file, ext}) => {

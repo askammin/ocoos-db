@@ -123,6 +123,7 @@ function render() {
   if (model.view === 'explore') explore();
   if (model.view === 'prepare') prepare();
   if (model.view === 'compare') compareView();
+  if (model.view === 'admin') adminView();
   if (model.view === 'saved') savedView();
   inspector();
 }
@@ -369,9 +370,26 @@ async function openSource(id, loadFirst = true) {
   model.active = id;
   model.table = null; model.description = null; model.result = null; model.selection = null;
   model.tables = []; model.profile = null; model.cell = null; model.explain = null;
+  model.adminInfo = null; model.adminResult = null;
   render();
   try {
-    model.tables = await run('tables',{source:item.source},'Opening ' + item.label + '…');
+    if ((item.source.kind === 'pdf' || item.source.path?.toLowerCase().endsWith('.pdf')) && loadFirst) {
+      const document = await run('open-document',{source:item.source,limit:model.limit || 500},'Extracting PDF data…');
+      model.tables = document.tables;
+      if (document.result) {
+        model.table = document.tables[0];
+        model.description = document.description;
+        model.result = document.result;
+        model.selection = currentTable();
+        model.sql = 'SELECT *\\nFROM ' + tableRef(model.table) + ';';
+        model.tab = 'sql'; model.resultsTab = 'rows'; model.search = ''; model.sort = null;
+        render();
+        setStatus(number(model.result.rows.length) + ' PDF rows in preview.');
+        return;
+      }
+    } else {
+      model.tables = await run('tables',{source:item.source},'Opening ' + item.label + '…');
+    }
   } catch (error) {
     render();
     throw error;
@@ -392,6 +410,7 @@ async function addLocal(path, options = {}) {
   const detected = (await run('detect',{paths:[path]},'Identifying the file…'))[0];
   const item = {id: crypto.randomUUID(),label:pathName(path),source:{path, ...options}};
   if (detected.direct) item.source.kind = detected.format;
+  if (detected.format === 'pdf' && !options.report_mode) item.source.report_mode = 'auto';
   if (detected.format === 'access' || detected.format === 'h2') item.source.engine = detected.format;
   if (options.kind) item.source.kind = options.kind;
   model.sources.push(item);
@@ -524,15 +543,42 @@ function sourceDialog() {
     input('Sheet or PDF table number','sheet',item.source.sheet || '') +
     input('Field delimiter','delimiter',item.source.delimiter || '','maxlength="1"') +
     input('Text encoding','encoding',item.source.encoding || 'utf-8-sig') +
-    select('PDF extraction','report_mode',option('tables','Ruled tables',item.source.report_mode !== 'text') +
-      option('text','Spaced text',item.source.report_mode === 'text')) +
-    '<label class="input-check"><input name="read_only" type="checkbox"' + (item.source.read_only?' checked':'') + '> Disable cell edits</label></div>',
+    select('PDF extraction','report_mode', [
+      ['auto','Automatic'],['tables','Ruled tables'],['text','Spaced text'],
+      ['ocr','Scanned-page text'],['ocr-table','Scanned-page columns']
+    ].map(([key,label]) => option(key,label,(item.source.report_mode || 'auto')===key)).join('')) +
+    '<label class="input-check"><input name="read_only" type="checkbox"' + (item.source.read_only?' checked':'') + '> Read-only database</label>' +
+    '<div class="wide form-grid" id="pdf-ocr-settings" hidden>' +
+    select('OCR language','ocr_language', [
+      ['eng','English'],['deu','German'],['fra','French'],['ita','Italian'],['spa','Spanish'],
+      ['eng+deu','English and German'],['eng+fra','English and French']
+    ].map(([key,label]) => option(key,label,(item.source.ocr_language || 'eng')===key)).join('')) +
+    input('OCR pages','ocr_pages',item.source.ocr_pages || '','placeholder="All pages or 1,3-5"') +
+    input('Resolution (DPI)','ocr_dpi',item.source.ocr_dpi || '240','min="120" max="400" type="number"') +
+    select('Rotate scan','ocr_rotation',[0,90,180,270].map(deg => option(deg,deg+'°',Number(item.source.ocr_rotation || 0)===deg)).join('')) +
+    '<div class="wide form-grid" id="pdf-ocr-columns" hidden>' +
+    input('Column boundaries (%)','ocr_columns',item.source.ocr_columns || '','placeholder="30,65"') +
+    '<label class="input-check"><input name="ocr_header" type="checkbox"' + (item.source.ocr_header?' checked':'') + '> First scan row is the header</label>' +
+    '</div></div></div>',
     'Reload',async values => {
-      for (const name of ['kind','sheet','delimiter','encoding','report_mode']) item.source[name] = values[name] || undefined;
+      for (const name of ['kind','sheet','delimiter','encoding','report_mode','ocr_language','ocr_pages','ocr_dpi','ocr_rotation','ocr_columns']) {
+        item.source[name] = values[name] || undefined;
+      }
+      item.source.ocr_header = values.ocr_header === 'on';
       item.source.read_only = values.read_only === 'on';
       persist();
       await openSource(item.id);
     });
+  const mode = $('#dialog-form [name="report_mode"]');
+  const kind = $('#dialog-form [name="kind"]');
+  const update = () => {
+    $('#pdf-ocr-settings').hidden = !((kind.value === 'pdf' || item.source.path.toLowerCase().endsWith('.pdf')) &&
+      ['auto','ocr','ocr-table'].includes(mode.value));
+    $('#pdf-ocr-columns').hidden = mode.value !== 'ocr-table';
+  };
+  mode.addEventListener('change',update);
+  kind.addEventListener('change',update);
+  update();
 }
 function builder() {
   if (!model.description || !model.table) throw Error('Select a table for the query builder.');
@@ -804,17 +850,161 @@ function exportDialog(flow = false) {
   picker.addEventListener('change',choices);
   choices();
 }
-async function backup() {
-  const source = currentSource();
-  if (!source?.path) throw Error('Select a local SQLite file for native backup.');
-  showDialog('SQLite maintenance','<p>Backups capture a consistent copy of the open SQLite database.</p><div class="action-row">' +
-    button('Check integrity','health') + '</div>','Save backup',async () => {
-    const file = await api.save({title:'Save SQLite backup',file:'backup-'+pathName(source.path),ext:'sqlite'});
-    if (!file) return false;
-    const backup = await run('backup',{source,output:file},'Creating a consistent backup…');
-    setStatus('Backup created. Integrity check passed.',false,backup.output);
+const backupLabels = {
+  sqlite: ['SQLite snapshot', 'sqlite'], duckdb: ['DuckDB snapshot', 'duckdb'],
+  h2: ['H2 native archive', 'zip'], postgresql: ['PostgreSQL native archive', 'dump'],
+  mysql: ['MySQL / MariaDB native dump', 'sql']
+};
+const nativeEngines = new Set(['postgresql', 'mysql']);
+
+function adminView() {
+  const current = connection();
+  const details = model.adminInfo;
+  const detailsPanel = details ? '<dl class="admin-dl">' + Object.entries(details.info)
+    .filter(([, data]) => data !== null && data !== undefined)
+    .map(([key,data]) => '<dt>' + escape(key.replace(/(^|_)(\w)/g, (_, start, letter) => ' ' + letter.toUpperCase()).trim()) +
+      '</dt><dd>' + escape(typeof data === 'boolean' ? booleanFlag(data) : data) + '</dd>').join('') + '</dl>' :
+    empty(current ? 'Refresh to inspect the selected database.' : 'Open a database to inspect it.');
+  const operations = details?.maintenance || [];
+  const result = model.adminResult;
+  const operationList = operations.length ? '<div class="admin-actions">' + operations.map(operation =>
+    '<div><span>' + escape(operation.label) + (operation.needs_table ? '<small>Selected table or table of your choice</small>' : '') +
+    '</span>' + button(operation.writes ? 'Review' : 'Run', 'maintain', 'button small', operation.id) + '</div>').join('') + '</div>' :
+    empty('Choose a supported connection to see its maintenance actions.');
+  const backups = '<div class="panel-body"><p class="help">' +
+    (details?.backup_extension ? escape(backupLabels[details.engine][0]) + ' available for this source.' :
+      'Choose a supported database to create a backup.') + '</p><div class="action-row">' +
+    (details?.backup_extension ? button('Create backup', 'backup', 'button small outline') : '') +
+    button('Restore backup', 'restore', 'button small') + '</div></div>';
+  $('#workspace').innerHTML = title('Database administration', current?.label || 'Inspect a database or restore a backup',
+    button('Refresh overview','admin-refresh')) +
+    '<div class="admin-grid">' + panel('Database overview', detailsPanel) +
+    panel('Native backup and restore', backups) + '</div>' + panel('Maintenance', operationList) +
+    (result ? panel(escape(result.operation || 'Result'),
+      result.columns?.length ? grid(result) : '<div class="panel-body"><p class="help">' +
+      escape(result.integrity || result.destination || result.output || result.database || 'Operation completed.') + '</p></div>') : '');
+}
+
+async function refreshAdmin() {
+  model.adminInfo = null;
+  model.adminResult = null;
+  if (model.view === 'admin') render();
+  if (!currentSource()) return null;
+  model.adminInfo = await run('admin', {source:currentSource()}, 'Reading database status…');
+  if (model.view === 'admin') render();
+  setStatus('Database status loaded.');
+  return model.adminInfo;
+}
+
+function bindClientPicker() {
+  const field = $('#dialog-body [data-client-directory]');
+  if (!field) return;
+  field.addEventListener('click', async event => {
+    event.stopPropagation();
+    const location = await api.open('directory');
+    if (location) $('#dialog-form [name="client_dir"]').value = location;
   });
 }
+
+function clientInput() {
+  return '<div class="admin-client">' + input('Native client bin directory','client_dir','','placeholder="Use tools on PATH"') +
+    '<button class="button small" data-client-directory type="button">Browse</button></div>';
+}
+
+async function backup() {
+  const source = currentSource();
+  if (!source) throw Error('Open the database to back up.');
+  const info = model.adminInfo || await refreshAdmin();
+  const format = backupLabels[info?.engine];
+  if (!format) throw Error('This database does not have an Ocoos DB native backup adapter.');
+  const network = nativeEngines.has(info.engine);
+  showDialog('Create native backup', '<p>' + escape(connection().label) + ' · ' + escape(format[0]) + '</p>' +
+    (network ? clientInput() : '') + (info.engine === 'h2' ?
+      '<p>Close other applications using this H2 database before creating its native archive.</p>' : ''),
+    'Save backup', async values => {
+      const stem = (source.path ? pathName(source.path).replace(/(?:\.mv)?\.[^.]+$/,'') : source.database)
+        .replace(/[^\p{L}\p{N}._-]+/gu,'-') || 'database';
+      const file = await api.save({title:'Save native database backup',file:stem+'-backup.'+format[1],ext:format[1]});
+      if (!file) return false;
+      const result = await run('backup',{source,output:file,client_dir:values.client_dir || undefined},'Creating native backup…');
+      model.adminResult = {...result,operation:'Backup created'};
+      if (model.view === 'admin') adminView();
+      setStatus('Native backup saved.',false,result.output);
+    });
+  bindClientPicker();
+}
+
+async function restoreBackup() {
+  const path = await api.open('backup');
+  if (!path) return;
+  const guessed = path.toLowerCase().endsWith('.zip') ? 'h2' :
+    path.toLowerCase().endsWith('.dump') || path.toLowerCase().endsWith('.backup') ? 'postgresql' :
+    path.toLowerCase().endsWith('.sql') ? 'mysql' :
+    path.toLowerCase().endsWith('.duckdb') ? 'duckdb' : 'sqlite';
+  showDialog('Restore native backup','<p>' + escape(pathName(path)) + '</p>' +
+    select('Backup format','engine',Object.entries(backupLabels).map(([key, value]) => option(key,value[0],key===guessed)).join('')) +
+    '<div id="restore-target"></div>', 'Review restore', async values => {
+      const engine = values.engine;
+      const network = nativeEngines.has(engine);
+      const args = {backup:path,engine};
+      if (network) {
+        const target = model.sources.find(item => item.id === values.target);
+        if (!target) throw Error('Connect the new, empty destination database first.');
+        if (values.trusted !== 'on') throw Error('Confirm that this backup comes from a trusted database.');
+        Object.assign(args,{target:target.source,client_dir:values.client_dir || undefined,trusted:true});
+      } else {
+        const suffix = engine === 'h2' ? 'mv.db' : backupLabels[engine][1];
+        const name = pathName(path).replace(/(?:\.mv)?\.[^.]+$/,'');
+        args.output = await api.save({title:'Restore as a new file',file:name+'-restored.'+suffix,ext:engine === 'h2' ? 'db' : suffix});
+        if (!args.output) return false;
+      }
+      const plan = await run('restore',args,'Checking backup format and destination…');
+      const destination = plan.destination || plan.database + ' on ' + plan.host;
+      if (!await api.confirm({message:'Restore this native backup?',detail:destination,button:'Restore'})) return false;
+      const recovered = await run('restore',{...args,apply:true},'Restoring native backup…');
+      model.adminResult = {...recovered,operation:'Restore completed'};
+      if (model.view === 'admin') adminView();
+      setStatus('Native restore complete.',false,recovered.output);
+    });
+  const picker = $('#dialog-form [name="engine"]');
+  const targets = () => {
+    const engine = picker.value;
+    const container = $('#restore-target');
+    if (!nativeEngines.has(engine)) {
+      container.innerHTML = '<p>Restore into a new file and keep the original backup available.</p>';
+      return;
+    }
+    container.innerHTML = select('Empty destination database','target',model.sources
+      .filter(item => item.source.engine===engine && !item.source.jdbc)
+      .map(item => option(item.id,item.label)).join('')) + clientInput() +
+      '<label class="input-check"><input type="checkbox" name="trusted"> I trust the database definitions in this backup</label>';
+    bindClientPicker();
+  };
+  picker.addEventListener('change',targets);
+  targets();
+}
+
+function maintenanceDialog(operation) {
+  const details = model.adminInfo?.maintenance.find(item => item.id === operation);
+  if (!details) throw Error('Refresh to see this database’s maintenance operations.');
+  const tables = model.tables.filter(item => !String(item.kind).toLowerCase().includes('view'));
+  if (details.needs_table && !tables.length) throw Error('Open a database with a table for this operation.');
+  const fields = details.needs_table ? select('Table','table',tables.map((item,index) =>
+    option(index,[item.schema,item.name].filter(Boolean).join('.'),item.name===model.table?.name && item.schema===model.table?.schema)).join('')) : '';
+  showDialog(details.label,'<p>' + escape(connection().label) + '</p>' + fields,'Continue',async values => {
+    const table = details.needs_table ? tables[Number(values.table)] : null;
+    const args = {source:currentSource(),operation,table:table?.name,schema:table?.schema};
+    if (details.writes) {
+      const preview = await run('maintenance',{...args,dry_run:true},'Preparing maintenance plan…');
+      if (!await api.confirm({message:details.label+'?',detail:preview.plan,button:'Run maintenance'})) return false;
+    }
+    const result = await run('maintenance',{...args,apply:true},'Running database maintenance…');
+    model.adminResult = result;
+    adminView();
+    setStatus('Maintenance completed.');
+  });
+}
+
 async function report(task) {
   try {
     await task();
@@ -838,7 +1028,15 @@ async function action(name,value) {
   if (model.task) return;
   switch (name) {
     case 'navigate':
-      model.view = value; render(); break;
+      model.view = value; render();
+      if (value === 'admin') await refreshAdmin();
+      break;
+    case 'admin-refresh':
+      await refreshAdmin(); break;
+    case 'restore':
+      await restoreBackup(); break;
+    case 'maintain':
+      maintenanceDialog(value); break;
     case 'open':
       await addLocal(await api.open('source')); break;
     case 'connect':

@@ -32,6 +32,15 @@ def dispatch_json():
     return run(request["action"], request.get("args", {}))
 
 
+def ocr_options(parser):
+    parser.add_argument("--ocr-lang", dest="ocr_language", help="OCR languages, such as eng+deu")
+    parser.add_argument("--pages", dest="ocr_pages", help="One-based OCR pages such as 1,3-5")
+    parser.add_argument("--dpi", dest="ocr_dpi", type=int, help="OCR raster resolution (120–400 DPI)")
+    parser.add_argument("--rotate", dest="ocr_rotation", type=int, choices=(0, 90, 180, 270))
+    parser.add_argument("--ocr-columns", help="Column boundaries as percentages, such as 30,65")
+    parser.add_argument("--ocr-header", action="store_true", help="Use the first recognized table row as headings")
+
+
 def parser():
     cli = argparse.ArgumentParser(prog="ocoos-db", description="Offline database analysis, preparation and export")
     sub = cli.add_subparsers(dest="action", required=True)
@@ -41,13 +50,29 @@ def parser():
     detect.add_argument("paths", nargs="+")
     workflow = sub.add_parser("workflow", help="Run a saved JSON transformation workflow")
     workflow.add_argument("recipe", type=Path)
+    restore = sub.add_parser("restore", help="Restore a native backup to a new file or empty database")
+    restore.add_argument("backup")
+    restore.add_argument("--engine", choices=("sqlite", "duckdb", "h2"))
+    target = restore.add_mutually_exclusive_group(required=True)
+    target.add_argument("--output", "-o")
+    target.add_argument("--connection", type=Path, help="Standard PostgreSQL or MySQL destination profile")
+    restore.add_argument("--client-dir", help="Native database client's bin directory")
+    restore.add_argument("--apply", action="store_true", help="Run the planned restore")
+    restore.add_argument("--trusted", action="store_true", help="Confirm trust in a server backup's database definitions")
+    ocr = sub.add_parser("ocr", help="Recognize scanned PDF text locally")
+    ocr.add_argument("path")
+    ocr.add_argument("--output", "-o")
+    ocr.add_argument("--format")
+    ocr.add_argument("--limit", type=int, default=500)
+    ocr_options(ocr)
     actions = {
         "tables": "List tables and views", "describe": "Inspect columns, keys and indexes",
         "query": "Preview a table or SELECT", "profile": "Profile values and missing data",
         "export": "Export a query or table", "transfer": "Write a database file or append to a target",
         "compare": "Compare rows by key", "schema-compare": "Compare table definitions",
-        "explain": "Inspect a local query plan", "backup": "Make a verified native SQLite backup",
-        "health": "Check SQLite integrity",
+        "explain": "Inspect a local query plan", "backup": "Make a native file or server backup",
+        "health": "Check SQLite integrity", "admin": "Inspect database health and supported actions",
+        "maintenance": "Preview or run a database maintenance action",
     }
     for action, title in actions.items():
         item = sub.add_parser(action, help=title)
@@ -55,12 +80,18 @@ def parser():
         item.add_argument("--connection", type=Path, help="Connection JSON for JDBC")
         item.add_argument("--kind", help="Use a specific file format")
         item.add_argument("--sheet", help="Spreadsheet sheet or one-based PDF table number")
-        item.add_argument("--report-mode", choices=("tables", "text"))
+        item.add_argument("--report-mode", choices=("tables", "text", "auto", "ocr", "ocr-table"))
+        ocr_options(item)
         item.add_argument("--encoding", default="utf-8-sig")
         item.add_argument("--delimiter")
         item.add_argument("--input-null")
         item.add_argument("--schema")
-        if action not in {"tables", "backup", "health"}:
+        if action == "maintenance":
+            item.add_argument("--operation", required=True)
+            item.add_argument("--table")
+            item.add_argument("--apply", action="store_true", help="Execute a maintenance action that writes")
+            item.add_argument("--dry-run", action="store_true")
+        if action not in {"tables", "backup", "health", "admin", "maintenance"}:
             source = item.add_mutually_exclusive_group(required=True)
             source.add_argument("--table")
             if action not in {"describe", "schema-compare"}:
@@ -76,6 +107,9 @@ def parser():
                 item.add_argument("--key", action="append", required=True)
         if action in {"export", "backup"}:
             item.add_argument("--output", "-o", required=True)
+        if action == "backup":
+            item.add_argument("--client-dir", help="Native database client's bin directory")
+            item.add_argument("--dry-run", action="store_true")
         if action == "export":
             item.add_argument("--format")
             item.add_argument("--overwrite", action="store_true")
@@ -103,6 +137,18 @@ def run_cli(namespace):
         return run(action, args)
     if action == "workflow":
         return run(action, json.loads(args["recipe"].read_text(encoding="utf-8")))
+    ocr_keys = ("ocr_language", "ocr_pages", "ocr_dpi", "ocr_rotation", "ocr_columns", "ocr_header")
+    if action == "ocr":
+        source = {"path": args.pop("path"), **{key: args.pop(key) for key in ocr_keys}}
+        source["report_mode"] = "ocr-table" if source["ocr_columns"] else "ocr"
+        if args["limit"] <= 0:
+            raise DatabaseError("Choose a positive OCR preview limit.")
+        return run("export" if args.get("output") else "query", {"source": source, "table": "data", **args})
+    if action == "restore":
+        connection = args.pop("connection")
+        if connection:
+            args["target"] = json.loads(connection.read_text(encoding="utf-8"))
+        return run(action, args)
     path = args.pop("path")
     connection = args.pop("connection")
     if bool(path) == bool(connection):
@@ -111,7 +157,7 @@ def run_cli(namespace):
         args["source"] = json.loads(connection.read_text(encoding="utf-8"))
     else:
         args["source"] = {"path": path, **{key: args.pop(key) for key in (
-                          "kind", "sheet", "encoding", "report_mode", "delimiter", "input_null")}}
+                          "kind", "sheet", "encoding", "report_mode", "delimiter", "input_null", *ocr_keys)}}
     if args.get("sql_file"):
         args["sql"] = args.pop("sql_file").read_text(encoding="utf-8-sig")
     if args.get("limit", 0) < 0:

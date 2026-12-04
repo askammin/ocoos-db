@@ -137,3 +137,12 @@ dialog::backdrop{background:#130f1bb3}
 @media(max-width:1150px){.layout{grid-template-columns:190px minmax(0,1fr) 210px}.brand{min-width:162px}.grid-actions input{width:108px}.workspace-head{padding-left:15px;padding-right:15px}}
 @media(max-width:970px){.layout{grid-template-columns:173px minmax(0,1fr)}.inspector{display:none}.brand{min-width:142px}.topbar{gap:12px}.topbar nav button{padding:9px 10px}}
 @media(prefers-reduced-motion:no-preference){.button,.source,.tree-item,.topbar nav button{transition:background-color .12s,color .12s}}
+
+.admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0 1px}
+.admin-grid>.panel{margin-right:6px}.admin-grid>.panel:last-child{margin-left:6px;margin-right:18px}
+.admin-dl{display:grid;grid-template-columns:auto 1fr;gap:9px 14px;margin:0;padding:14px;color:var(--subtle)}
+.admin-dl dd{margin:0;color:var(--text);overflow-wrap:anywhere;text-align:right}
+.admin-actions{padding:5px 14px}.admin-actions>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0}
+.admin-actions>div+div{border-top:1px solid var(--line-muted)}.admin-actions small{display:block;color:var(--subtle);margin-top:3px}
+.admin-client{display:flex;gap:8px;align-items:end;margin:9px 0}.admin-client .field{flex:1}
+@media(max-width:810px){.admin-grid{display:block;padding:0}.admin-grid>.panel,.admin-grid>.panel:last-child{margin-left:18px;margin-right:18px}}

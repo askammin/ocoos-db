@@ -25,8 +25,10 @@ ocoos-db backup ./orders.sqlite -o ./orders-backup.sqlite
 
 ## Sources and reports
 
+For scanned-page OCR and native backup or restore, see [backup and OCR](backup-and-ocr.md).
+
 - Select an Excel or ODS worksheet by name using `--sheet`. XLSX extracts stored formula results where available. For CSV/TSV set the delimiter and encoding when necessary.
-- Use `--sheet 2` to select the second detected table in a PDF. Use `--report-mode text` for lines with columns separated by repeated spaces. TXT and PRN accept the same text layout or an explicit single-character delimiter. Scans, handwriting, irregular page layouts, embedded attachments, and vendor PDF model files need a dedicated extraction path. Reconcile headers, rows and totals against the original pages.
+- Use `--sheet 2` to select the second detected table in a PDF. Use `--report-mode text` for lines with columns separated by repeated spaces. TXT and PRN accept the same text layout or an explicit single-character delimiter. Use the OCR modes for scans. Handwriting, irregular page layouts, embedded attachments, and vendor PDF model files may require specialized extraction. Reconcile headers, rows and totals against the original pages.
 - If an Access file requires a password or the UCanAccess driver lacks support for a special field, use a vendor-supported export or an authorized JDBC/ODBC path. DBF memo sidecars must stay next to their source.
 - A server backup is an engine-specific format. Restore supported backups to a separate compatible environment when the user authorizes a restore. PostgreSQL commonly needs pg_restore or psql. SQL Server backups and data files need the matching SQL Server restore or attach mechanism. Vendor data directories, encrypted SQLite, and physical files require the corresponding engine, keys, and permissions. Treat dump scripts as executable input and review them before restore. Use native tools for MongoDB, Redis, LMDB, RocksDB, and other non-JDBC file stores or convert a permitted native export.
 

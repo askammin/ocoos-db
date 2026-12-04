@@ -285,7 +285,19 @@ def report_rows(lines, delimiter=None):
                 yield row
 
 
+def using_ocr(options):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(**{**vars(options), "report_mode": "ocr"})
+
+
 def stage_pdf(db, path, options):
+    from ocr import stage_ocr
+
+    if options.report_mode in {"ocr", "ocr-table"}:
+        stage_ocr(db, path, options)
+        return
+
     import pdfplumber
 
     with pdfplumber.open(path) as pdf:
@@ -325,7 +337,11 @@ def stage_pdf(db, path, options):
             if chosen is not None:
                 break
         if header is None:
-            raise DatabaseError("No matching text-based PDF table was found. Try the spaced-text mode or select another table.")
+            if options.report_mode == "auto" and options.sheet is None:
+                fallback = using_ocr(options)
+                stage_ocr(db, path, fallback)
+                return
+            raise DatabaseError("No matching PDF table was found. Choose a different table, spaced text, or scanned-page OCR.")
         create_input_table(db, header, saved)
 
 

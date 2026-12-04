@@ -25,6 +25,7 @@ jobs:
           java-version: "21"
       - run: "python -m pip install --only-binary=:all: -r requirements.txt"
       - run: python build/download_drivers.py .drivers
+      - run: python build/download_ocr_data.py .tessdata
       - run: python -B -m unittest discover -s tests -v
   windows-desktop:
     runs-on: windows-latest
@@ -42,6 +43,7 @@ jobs:
           cache: false
       - run: "python -m pip install --only-binary=:all: -r requirements.txt"
       - run: python build/download_drivers.py .drivers
+      - run: python build/download_ocr_data.py .tessdata
       - run: python build/download_runtimes.py .work/downloads windows
       - run: "python -m pip install --only-binary=:all: --no-compile --target .work/packages -r requirements.txt"
       - shell: pwsh
@@ -51,6 +53,8 @@ jobs:
       - shell: pwsh
         run: |
           $env:OCOOS_PLAYWRIGHT = (Resolve-Path '.work/ui/node_modules/playwright').Path
+          python build/demo_scan.py .work/desktop-scan.pdf
+          $env:OCOOS_SCAN_FIXTURE = (Resolve-Path '.work/desktop-scan.pdf').Path
           node tests/test_desktop.cjs (Resolve-Path 'dist/windows/Ocoos DB.exe').Path
       - shell: pwsh
         run: |
@@ -66,3 +70,43 @@ jobs:
             Get-Process -Name 'Ocoos DB' -ErrorAction SilentlyContinue | Stop-Process -Force
             if (!$process.HasExited) { Stop-Process $process -Force }
           }
+
+  native-server-backups:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ocoos_test
+          POSTGRES_PASSWORD: ocoos_test_only
+          POSTGRES_DB: ocoos_source
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ocoos_test -d ocoos_source"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ocoos_mariadb_test_only
+          MARIADB_ROOT_HOST: "%"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install native database clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client mariadb-client
+      - name: Restore native backups into fresh test databases
+        env:
+          OCOOS_TEST_SERVER_BACKUP: "1"
+          OCOOS_TEST_POSTGRES_PASSWORD: ocoos_test_only
+          OCOOS_TEST_MARIADB_PASSWORD: ocoos_mariadb_test_only
+        run: python -m unittest discover -s tests -p test_server_backup.py -v

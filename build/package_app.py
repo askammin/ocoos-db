@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 from demo import create
+from download_ocr_data import verify as verify_ocr_data
 from download_runtimes import ELECTRON, JDK, JDK_BUILD, PYTHON, PYTHON_BUILD
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,6 +63,9 @@ def copy_resources(resources, downloads, packages, drivers, *, platform):
         shutil.copyfile(ROOT / document, resources / document)
     create(runtime / "demo.sqlite")
     mac = platform == "mac"
+    tessdata = ROOT / ".tessdata"
+    verify_ocr_data(tessdata)
+    shutil.copytree(tessdata, runtime / "engine" / "tessdata")
     python_platform = "aarch64-apple-darwin" if mac else "x86_64-pc-windows-msvc"
     python_archive = downloads / f"cpython-{PYTHON}+{PYTHON_BUILD}-{python_platform}-install_only_stripped.tar.gz"
     untar(python_archive, runtime)

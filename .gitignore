@@ -12,3 +12,4 @@ __pycache__/
 *.mv.db
 *.sqlite-wal
 *.sqlite-shm
+.tessdata/

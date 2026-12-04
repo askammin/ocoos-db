@@ -12,13 +12,18 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 from common import Column, DatabaseError, Dataset, bounded, identifier, json_string, require_names, safe_destination
+from database_admin import (LOCAL_BACKUPS, NATIVE_BACKUPS, administration, engine_name,
+                            local_backup, local_restore, maintain)
 from jdbc import ConnectionSpec, append_jdbc, initialize, open_jdbc
+from ocr import LANGUAGES
+from server_backup import native_backup, native_restore
 from sources import identify, open_file, select_data, source_file, sqlite_reader
-from writers import EXTENSION_ALIASES, FORMATS, backup_sqlite, export_file, insert_duck, transfer_file
+from writers import EXTENSION_ALIASES, FORMATS, export_file, insert_duck, transfer_file
 
 ROOT = Path(__file__).resolve().parents[2]
 _DEFAULTS = {"delimiter": None, "encoding": "utf-8-sig", "input_null": None, "sheet": None,
-             "timeout": 120, "report_mode": "tables"}
+             "timeout": 120, "report_mode": "tables", "ocr_language": "eng", "ocr_pages": None, "ocr_dpi": 240,
+             "ocr_rotation": 0, "ocr_columns": None, "ocr_header": False}
 PORTS = {"postgresql": 5432, "mysql": 3306, "sqlserver": 1433, "firebird": 3050}
 
 
@@ -29,6 +34,13 @@ def driver_directory():
 def installed_drivers():
     location = driver_directory() / "drivers.json"
     return json.loads(location.read_text()) if location.exists() else {}
+
+
+def h2_tools_spec():
+    driver = installed_drivers().get("h2")
+    if driver is None:
+        raise DatabaseError("The offline H2 driver is missing.")
+    return ConnectionSpec(None, driver["class"], (str(driver_directory() / driver["jar"]),))
 
 
 def jdbc_spec(settings):
@@ -80,7 +92,9 @@ def jdbc_spec(settings):
             encryption = "Required" if tls else "Disabled"
             url = f"jdbc:firebirdsql://{host}:{port}/{database}?wireCrypt={encryption}&connectTimeout=10"
     return ConnectionSpec(None, driver["class"], (str(driver_directory() / driver["jar"]),),
-                          url=url, username=settings.get("user") or ("sa" if engine == "h2" else None), password=settings.get("password"))
+                          user_env=settings.get("user_env"), password_env=settings.get("password_env"), url=url,
+                          username=settings.get("user") or ("sa" if engine == "h2" and not settings.get("user_env") else None),
+                          password=settings.get("password"))
 
 
 @contextmanager
@@ -311,10 +325,26 @@ def export_format(path, args):
     return EXTENSION_ALIASES.get(fmt, fmt)
 
 
+def restore(args):
+    archive = source_file(args.get("backup"))
+    apply = bool(args.get("apply"))
+    if args.get("target"):
+        return native_restore(args["target"], archive, args.get("client_dir"),
+                              apply=apply, trusted=bool(args.get("trusted")))
+    if not args.get("output"):
+        raise DatabaseError("Select a new destination file for the restore.")
+    engine = args.get("engine") or identify(archive)["format"]
+    if engine == "zip":
+        engine = "h2"
+    spec = h2_tools_spec() if engine == "h2" and apply else None
+    return local_restore(archive, args["output"], engine, spec, apply=apply)
+
+
 def run(action, args):
     if action == "capabilities":
         return {"formats": sorted(FORMATS), "drivers": installed_drivers(), "direct": ["SQLite", "DuckDB", "CSV", "TSV",
-                "JSON", "JSONL", "Parquet", "XLSX", "XLS", "XLSB", "ODS", "DBF", "PDF", "XML", "TXT", "PRN"]}
+                "JSON", "JSONL", "Parquet", "XLSX", "XLS", "XLSB", "ODS", "DBF", "PDF", "XML", "TXT", "PRN"],
+                "ocr_languages": list(LANGUAGES), "native_backups": NATIVE_BACKUPS}
     if action == "detect":
         return [identify(path) for path in args["paths"]]
     if action == "format":
@@ -324,8 +354,19 @@ def run(action, args):
         return use_workflow(args)
     settings = args.get("source", {})
     path = source_file(settings["path"]) if settings.get("path") else None
+    if action == "restore":
+        return restore(args)
     if action == "backup":
-        return backup_sqlite(path, safe_destination(args["output"], path))
+        engine = engine_name(settings, path)
+        if engine in LOCAL_BACKUPS:
+            output = safe_destination(args["output"], path)
+            if args.get("dry_run"):
+                if output.exists():
+                    raise DatabaseError("Choose a new file for this backup.")
+                return {"operation": "Create a native database backup", "engine": engine,
+                        "source": str(path), "destination": str(output)}
+            return local_backup(engine, path, output, h2_tools_spec() if engine == "h2" else None)
+        return native_backup(settings, args.get("output"), args.get("client_dir"), dry_run=args.get("dry_run", False))
     if action == "edit":
         return update_cell(settings, args["table"], args["edit"])
     if action == "health":
@@ -339,10 +380,23 @@ def run(action, args):
     specs = [primary_spec, second_spec, target_spec]
     if any(specs):
         initialize(specs)
+    if action == "admin":
+        return administration(settings, args, path, primary_spec)
+    if action == "maintenance":
+        return maintain(settings, args, path, primary_spec)
     with ExitStack() as stack:
         reader = stack.enter_context(open_source(settings, primary_spec))
-        if action == "tables":
-            return reader.tables(args.get("schema"))
+        if action in {"tables", "open-document"}:
+            tables = reader.tables(args.get("schema"))
+            if action == "tables" or not tables:
+                return tables if action == "tables" else {"tables": tables}
+            table = tables[0]
+            name = table["name"]
+            schema = table.get("schema")
+            limit = min(5000, max(1, int(args.get("limit", 500))))
+            description = reader.describe(name, schema)
+            data = select_data(reader, table=name, schema=schema, maximum=limit + 1)
+            return {"tables": tables, "description": description, "result": preview(data, limit)}
         if action == "describe":
             return reader.describe(args["table"], args.get("schema"))
         if action == "schema-compare":

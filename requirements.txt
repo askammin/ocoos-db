@@ -18,3 +18,9 @@ python-docx==1.2.0
 reportlab==4.5.1
 sqlparse==0.6.1
 typing-extensions==4.16.0
+pyobjc-core==12.1; sys_platform == "darwin"
+pyobjc-framework-Cocoa==12.1; sys_platform == "darwin"
+pyobjc-framework-CoreML==12.1; sys_platform == "darwin"
+pyobjc-framework-Quartz==12.1; sys_platform == "darwin"
+pyobjc-framework-Vision==12.1; sys_platform == "darwin"
+tesserocr==2.13.0
