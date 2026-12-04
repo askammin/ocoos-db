@@ -107,6 +107,6 @@ jobs:
           python build/pack_codex.py dist
           gh release upload "$OCOOS_RELEASE_TAG" dist/*-Codex.zip --clobber
           release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$OCOOS_RELEASE_TAG\") | .id")
-          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '.assets[] | select((.name | endswith(".zip")) or (.name | endswith(".exe"))) | (.digest | ltrimstr("sha256:")) + "  " + .name' > dist/SHA256SUMS.txt
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '.[] | select(.state == "uploaded") | select((.name | endswith(".zip")) or (.name | endswith(".exe"))) | (.digest | ltrimstr("sha256:")) + "  " + .name' > dist/SHA256SUMS.txt
           test "$(wc -l < dist/SHA256SUMS.txt)" -eq 4
           gh release upload "$OCOOS_RELEASE_TAG" dist/SHA256SUMS.txt --clobber
