@@ -48,7 +48,7 @@ def fetch():
     java = f"https://github.com/adoptium/temurin21-binaries/releases/download/jdk-{JDK}%2B{JDK_BUILD}/"
     assets = []
     for platform in ("darwin-arm64", "win32-x64"):
-        if choice == "windows" and platform != "win32-x64":
+        if (choice == "windows" and platform != "win32-x64") or (choice == "mac" and platform != "darwin-arm64"):
             continue
         name = f"electron-v{ELECTRON}-{platform}.zip"
         assets.append((name, electron + name, checksums[name]))
@@ -56,12 +56,12 @@ def fetch():
         ("aarch64-apple-darwin", "36a3944fac60849b70a557f7b3ae6bbe71ffd8776a903b836e9517067de83f65"),
         ("x86_64-pc-windows-msvc", "952f83b16f7e8023bac5e1c48dba9e4c1b9a14d63341eb5433c05869093acb97"),
     ):
-        if choice == "windows" and "windows" not in platform:
+        if (choice == "windows" and "windows" not in platform) or (choice == "mac" and "darwin" not in platform):
             continue
         name = f"cpython-{PYTHON}+{PYTHON_BUILD}-{platform}-install_only_stripped.tar.gz"
         assets.append((name, python + urllib.parse.quote(name), expected))
     for target in ("x64_windows", "aarch64_mac"):
-        if choice == "windows" and not target.endswith("windows"):
+        if (choice == "windows" and not target.endswith("windows")) or (choice == "mac" and not target.endswith("mac")):
             continue
         extension = ".zip" if target.endswith("windows") else ".tar.gz"
         name = f"OpenJDK21U-jre_{target}_hotspot_{JDK}_{JDK_BUILD}" + extension

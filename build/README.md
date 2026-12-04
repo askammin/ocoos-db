@@ -20,3 +20,5 @@ python3.12 build/package_app.py --downloads .work/downloads --drivers .drivers \
 The first build downloads upstream artifacts. Running a packaged desktop build uses the bundled runtimes and files. For local development, generate the sample with `python3.12 build/demo.py desktop/demo.sqlite` and launch the `desktop` directory with Electron 45. Set `OCOOS_DB_PYTHON` to the full Python 3.12 path when needed. Tests run with `python3.12 -m unittest discover -s tests -v`.
 
 The driver download uses Maven publisher checksums. Runtime downloads are checked against the versions and digests in the build script. Distribution hashes are written to `SHA256SUMS.txt`.
+
+To publish an update, create a draft release matching the application version and dispatch **Build release downloads** on the main branch. The workflow verifies both bundled apps and attaches the platform downloads, Codex bundle, and checksums. Publish the draft after checking its assets.

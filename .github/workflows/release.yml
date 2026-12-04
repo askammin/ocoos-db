@@ -1,0 +1,112 @@
+name: Build release downloads
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing draft release tag
+        required: true
+        default: v0.1.0
+
+permissions:
+  contents: read
+
+env:
+  OCOOS_RELEASE_TAG: ${{ inputs.tag }}
+
+jobs:
+  macos:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check release target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python build/check_release.py
+      - name: Prepare bundled runtimes
+        run: |
+          test "$(uname -m)" = arm64
+          python -m pip install --only-binary=:all: -r requirements.txt
+          python -m pip install --only-binary=:all: --no-compile --target .work/packages -r requirements.txt
+          python build/download_drivers.py .drivers
+          python build/download_runtimes.py .work/downloads mac
+      - name: Package and verify Mac app
+        run: |
+          python build/package_app.py --downloads .work/downloads --drivers .drivers --mac-packages .work/packages --output dist
+          "dist/mac/Ocoos DB.app/Contents/Resources/ocoos-db" query "dist/mac/Ocoos DB.app/Contents/Resources/runtime/demo.sqlite" --table roster --limit 1
+      - name: Upload Mac download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$OCOOS_RELEASE_TAG" dist/*-macOS-arm64.zip --clobber
+
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Check release target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python build/check_release.py
+      - name: Prepare bundled runtimes
+        run: |
+          python -m pip install --only-binary=:all: -r requirements.txt
+          python -m pip install --only-binary=:all: --no-compile --target .work/packages -r requirements.txt
+          python build/download_drivers.py .drivers
+          python build/download_runtimes.py .work/downloads windows
+          go install github.com/akavel/rsrc@v0.10.2
+      - name: Package and verify Windows app
+        shell: pwsh
+        run: |
+          $rsrc = Join-Path (go env GOPATH) 'bin/rsrc.exe'
+          python build/package_app.py --downloads .work/downloads --drivers .drivers --windows-packages .work/packages --go (Get-Command go).Source --rsrc $rsrc --output dist
+          npm install --prefix .work/ui --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          $env:OCOOS_PLAYWRIGHT = (Resolve-Path '.work/ui/node_modules/playwright').Path
+          node tests/test_desktop.cjs (Resolve-Path 'dist/windows/Ocoos DB.exe').Path
+      - name: Upload Windows downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem dist -Filter '*Windows-x64.*' | ForEach-Object { $_.FullName }
+          gh release upload $env:OCOOS_RELEASE_TAG @files --clobber
+
+  codex-bundle:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Upload Codex bundle and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python build/check_release.py
+          python build/pack_codex.py dist
+          gh release upload "$OCOOS_RELEASE_TAG" dist/*-Codex.zip --clobber
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$OCOOS_RELEASE_TAG\") | .id")
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --jq '.assets[] | select((.name | endswith(".zip")) or (.name | endswith(".exe"))) | (.digest | ltrimstr("sha256:")) + "  " + .name' > dist/SHA256SUMS.txt
+          test "$(wc -l < dist/SHA256SUMS.txt)" -eq 4
+          gh release upload "$OCOOS_RELEASE_TAG" dist/SHA256SUMS.txt --clobber

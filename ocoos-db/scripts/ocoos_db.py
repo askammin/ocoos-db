@@ -129,6 +129,8 @@ def run_cli(namespace):
 
 
 def main():
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
     cli = parser()
     namespace = cli.parse_args()
     is_rpc = namespace.action == "rpc"
