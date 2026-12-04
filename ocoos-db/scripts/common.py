@@ -125,12 +125,14 @@ def publish_file(destination, *, overwrite=False):
         temporary = Path(directory) / destination.name
         yield temporary
         temporary.chmod(0o600)
-        with temporary.open("rb") as output:
+        with temporary.open("r+b") as output:
             os.fsync(output.fileno())
         if overwrite:
             if destination.is_symlink():
                 raise DatabaseError("The destination is a symbolic link.")
             os.replace(temporary, destination)
+        elif os.name == "nt":
+            os.rename(temporary, destination)
         else:
             os.link(temporary, destination)
 
