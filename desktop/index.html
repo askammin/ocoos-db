@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ocoos DB</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="assets/beaver.png" alt="" class="beaver"><strong>Ocoos <span>DB</span></strong></div>
+    <nav id="navigation" aria-label="Workspace">
+      <button data-action="navigate" data-value="explore" class="current">Explore</button>
+      <button data-action="navigate" data-value="prepare">Prepare</button>
+      <button data-action="navigate" data-value="compare">Compare</button>
+      <button data-action="navigate" data-value="saved">Saved</button>
+    </nav>
+    <div class="top-actions">
+      <button class="button ghost" data-action="open"><span aria-hidden="true">↥</span> Open file</button>
+      <button class="button outline" data-action="connect"><span aria-hidden="true">+</span> Connect</button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Sources and tables">
+      <div class="rail-heading"><span>Sources</span><button data-action="open" class="icon" title="Open a data source" aria-label="Open a data source">+</button></div>
+      <div id="sources" class="source-list"></div>
+      <div class="rail-heading table-heading"><span>Tables &amp; views</span><button data-action="refresh" class="icon" title="Refresh tables" aria-label="Refresh tables">↻</button></div>
+      <div class="tree-search"><span aria-hidden="true">⌕</span><input id="table-filter" aria-label="Filter tables" placeholder="Filter tables" autocomplete="off"></div>
+      <div id="tree" class="tree"></div>
+      <div class="rail-footer"><span class="status-dot"></span><span>Local workspace</span></div>
+    </aside>
+    <main id="workspace" tabindex="-1"><div class="loading">Opening workspace…</div></main>
+    <aside id="inspector" class="inspector" aria-label="Inspector"></aside>
+  </div>
+  <footer id="statusbar" class="statusbar">
+    <span class="status-dot"></span><span id="status" role="status">Starting Ocoos DB…</span>
+    <button class="link-button" id="reveal" data-action="reveal" hidden>Show file</button>
+    <button class="link-button" id="cancel" data-action="cancel" hidden>Cancel operation</button>
+    <span id="environment">Offline workspace</span>
+  </footer>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="dialog-form">
+      <div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" data-action="close-dialog" class="icon" aria-label="Close dialog">×</button></div>
+      <div id="dialog-body" class="dialog-body"></div>
+      <div class="dialog-actions"><button type="button" class="button ghost" data-action="close-dialog">Cancel</button><button id="dialog-submit" class="button primary" type="submit">Continue</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

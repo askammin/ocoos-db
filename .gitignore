@@ -1,0 +1,14 @@
+.runtime/
+.drivers/
+.work/
+dist/
+desktop/demo.sqlite
+*.py[cod]
+__pycache__/
+.DS_Store
+.env
+.env.*
+.venv/
+*.mv.db
+*.sqlite-wal
+*.sqlite-shm

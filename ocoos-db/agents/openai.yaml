@@ -1,0 +1,7 @@
+interface:
+  display_name: "Ocoos DB"
+  short_description: "Analyze and transfer databases and files"
+  icon_small: "./assets/beaver.png"
+  icon_large: "./assets/beaver.png"
+  brand_color: "#A38BFA"
+  default_prompt: "Use $ocoos-db to inspect my data, verify the results, and export them."

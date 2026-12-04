@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+if [ -n "${OCOOS_DB_PYTHON:-}" ]; then
+  python="$OCOOS_DB_PYTHON"
+elif command -v python3.12 >/dev/null 2>&1; then
+  python=python3.12
+else
+  python=python3
+fi
+directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$python" -B "$directory/ocoos_db.py" "$@"

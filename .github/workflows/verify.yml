@@ -1,0 +1,68 @@
+name: Verify Ocoos DB
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: python -m pip install --only-binary=:all: -r requirements.txt
+      - run: python build/download_drivers.py .drivers
+      - run: python -B -m unittest discover -s tests -v
+  windows-desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - run: python -m pip install --only-binary=:all: -r requirements.txt
+      - run: python build/download_drivers.py .drivers
+      - run: python build/download_runtimes.py .work/downloads windows
+      - run: python -m pip install --only-binary=:all: --no-compile --target .work/packages -r requirements.txt
+      - shell: pwsh
+        run: |
+          python build/package_app.py --downloads .work/downloads --drivers .drivers --windows-packages .work/packages --go (Get-Command go).Source --output dist
+      - run: npm install --prefix .work/ui --ignore-scripts --no-audit --no-fund playwright@1.62.1
+      - shell: pwsh
+        run: |
+          $env:OCOOS_PLAYWRIGHT = (Resolve-Path '.work/ui/node_modules/playwright').Path
+          node tests/test_desktop.cjs (Resolve-Path 'dist/windows/Ocoos DB.exe').Path
+      - shell: pwsh
+        run: |
+          $env:OCOOS_DB_USER_DATA = Join-Path $env:RUNNER_TEMP 'ocoos-launcher-test'
+          $launcher = Get-ChildItem dist -Filter '*Windows-x64.exe' | Select-Object -First 1
+          $process = Start-Process $launcher.FullName -PassThru
+          $sample = Join-Path $env:OCOOS_DB_USER_DATA 'Ocoos Demo.sqlite'
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            while (!(Test-Path $sample) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+            if (!(Test-Path $sample)) { throw 'Windows launcher did not start the offline workbench.' }
+          } finally {
+            Get-Process -Name 'Ocoos DB' -ErrorAction SilentlyContinue | Stop-Process -Force
+            if (!$process.HasExited) { Stop-Process $process -Force }
+          }
