@@ -175,6 +175,16 @@ def native_restore(settings, source, directory=None, *, apply=False, trusted=Fal
         reader = client(("psql",), directory)
         restore = client(("pg_restore",), directory)
         with native_context(settings, reader) as (options, env, _, timeout, password):
+            server_version = run_tool(reader, [*options, "-XAt", "--command=SHOW server_version_num"],
+                                      env, timeout=min(timeout, 120), password=password)
+            client_version = run_tool(restore, ["--version"], env, timeout=min(timeout, 120))
+            version = re.search(r"PostgreSQL\)\s+(\d+)", client_version)
+            if not server_version.isdecimal() or not version:
+                raise DatabaseError("The PostgreSQL server or pg_restore version could not be verified.")
+            server_major = int(server_version) // 10000
+            if int(version[1]) > server_major:
+                raise DatabaseError(f"Select PostgreSQL {server_major} client tools for this server. "
+                                    f"The selected pg_restore is version {version[1]}.")
             # The default public schema and standard built-in extensions are allowed.
             # Any user object or extra schema indicates a prepared database with existing data.
             check = (
