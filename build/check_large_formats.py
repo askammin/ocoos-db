@@ -17,54 +17,42 @@ from check_large_file import enable_sparse
 
 GIB = 1024**3
 PAYLOAD_WIDTH = 64 * 1024
+SPARSE_CSV_ROW_WIDTH = 512 * 1024
+SPARSE_CSV_ENCODING = "utf-32-le"
 MARKER = "RAW-LARGE-FIXTURE-VALUE"
-FORMATS = ("duckdb", "csv", "parquet")
+FORMATS = ("duckdb", "parquet", "csv")
 
 
-def compressed_csv(path):
-    command = subprocess.run(["compact.exe", "/C", "/Q", str(path.parent)], capture_output=True, text=True)
-    if command.returncode:
-        raise SystemExit(command.stderr or command.stdout)
-    path.touch(exist_ok=False)
-    if not path.stat().st_file_attributes & stat.FILE_ATTRIBUTE_COMPRESSED:
-        raise SystemExit("The Windows CSV test requires file compression support.")
-
-
-def windows_allocated_bytes(path):
-    import ctypes
-    from ctypes import wintypes
-
-    get_size = ctypes.WinDLL("kernel32", use_last_error=True).GetCompressedFileSizeW
-    get_size.argtypes = (wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD))
-    get_size.restype = wintypes.DWORD
-    high = wintypes.DWORD()
-    ctypes.set_last_error(0)
-    low = get_size(str(path), ctypes.byref(high))
-    if low == 0xFFFFFFFF and ctypes.get_last_error():
-        raise ctypes.WinError(ctypes.get_last_error())
-    return (high.value << 32) | low
-
-
-def write_csv(path, rows, compress):
+def write_csv(path, rows):
     padding = b"x" * PAYLOAD_WIDTH
     pair = b"0," + padding + b",MISSING\n1," + padding + b"," + MARKER.encode("ascii") + b"\n"
     block_pairs = 64
     blocks, remaining = divmod(rows // 2, block_pairs)
-    if compress:
-        compressed_csv(path)
-    with path.open("r+b" if compress else "wb") as file:
+    with path.open("wb") as file:
         file.write(b"id,payload,marker\n")
         block = pair * block_pairs
-        for index in range(blocks):
+        for _ in range(blocks):
             file.write(block)
-            if compress and index == 31:
-                file.flush()
-                os.fsync(file.fileno())
-                allocated = windows_allocated_bytes(path)
-                print(f"CSV fixture allocated {allocated:,} bytes for {file.tell():,} bytes of records.", flush=True)
-                if allocated * rows // (32 * block_pairs * 2) > disk_usage(path.parent).free:
-                    raise SystemExit("The runner cannot store the full compressed CSV fixture.")
         file.write(pair * remaining)
+
+
+def write_sparse_csv(path, rows):
+    # Every row has three UTF-32 fields. Sparse zero ranges encode the payload
+    # while leaving each record large enough to test streaming at 50 GiB.
+    parts = [(prefix.encode(SPARSE_CSV_ENCODING), suffix.encode(SPARSE_CSV_ENCODING))
+             for prefix, suffix in (("0,", ",MISSING\n"), ("1,", f",{MARKER}\n"))]
+    header = "id,payload,local_receipt_marker\n".encode(SPARSE_CSV_ENCODING)
+    with path.open("wb") as file:
+        enable_sparse(file)
+        file.seek(len(header) + rows * SPARSE_CSV_ROW_WIDTH - 1)
+        file.write(b"\0")
+        file.seek(0)
+        file.write(header)
+        for _ in range(rows // 2):
+            for prefix, suffix in parts:
+                file.write(prefix)
+                file.seek(SPARSE_CSV_ROW_WIDTH - len(prefix) - len(suffix), os.SEEK_CUR)
+                file.write(suffix)
 
 
 def write_native(path, kind, rows):
@@ -103,11 +91,13 @@ def extend_native(path, kind, size):
 
 def check_format(launcher, kind, size_gib):
     constrained = os.name == "nt" and size_gib > 1
-    compressed = constrained and kind == "csv"
+    sparse_csv = constrained and kind == "csv"
     logical_size = size_gib * GIB
     data_size = GIB if constrained and kind != "csv" else logical_size
-    required_space = (2 * GIB) if compressed else (2 * data_size + 2 * GIB)
-    rows = (data_size // PAYLOAD_WIDTH // 2 + 1) * 2
+    row_width = SPARSE_CSV_ROW_WIDTH if sparse_csv else PAYLOAD_WIDTH
+    # A Windows sparse CSV allocates at most one 64 KiB unit per 512 KiB row.
+    required_space = data_size // 8 + GIB if sparse_csv else 2 * data_size + 2 * GIB
+    rows = (data_size // row_width // 2 + 1) * 2
     with TemporaryDirectory(prefix="ocoos-populated-") as folder:
         directory = Path(folder).resolve()
         if disk_usage(directory).free < required_space:
@@ -115,8 +105,10 @@ def check_format(launcher, kind, size_gib):
         source = directory / f"Single local café.{kind}"
         output = directory / "Local analysis.json"
         print(f"Preparing a {size_gib} GiB {kind} fixture on {sys.platform}.", flush=True)
-        if kind == "csv":
-            write_csv(source, rows, compress=compressed)
+        if sparse_csv:
+            write_sparse_csv(source, rows)
+        elif kind == "csv":
+            write_csv(source, rows)
         else:
             write_native(source, kind, rows)
             if constrained:
@@ -124,13 +116,14 @@ def check_format(launcher, kind, size_gib):
         before = source.stat()
         assert before.st_size >= logical_size, f"{kind} fixture has just {before.st_size:,} bytes"
         if constrained:
-            attribute = stat.FILE_ATTRIBUTE_COMPRESSED if kind == "csv" else stat.FILE_ATTRIBUTE_SPARSE_FILE
-            assert before.st_file_attributes & attribute
+            assert before.st_file_attributes & stat.FILE_ATTRIBUTE_SPARSE_FILE
         print(f"Analyzing one {kind} file ({before.st_size:,} bytes) on {sys.platform}.", flush=True)
         command = [str(launcher), "analyze-local", str(source), "--table", "data", "--limit", "0",
                    "--output", str(output)]
         if kind == "csv":
             command.extend(("--input-null", "MISSING"))
+        if sparse_csv:
+            command.extend(("--encoding", SPARSE_CSV_ENCODING))
         # Verify the formats can be analyzed without a staging directory.
         env = {**os.environ, "OCOOS_DB_ANALYSIS_TEMP": str(directory / "unused-staging")}
         result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=1200, env=env)
