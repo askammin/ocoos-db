@@ -2,6 +2,27 @@
 
 Run `ocoos-db --help` or `ocoos-db COMMAND --help` for the local interface. The application and CLI share the same engine. A source can be a file, a bundled connector, or a user-provided JDBC driver.
 
+## Local file analysis
+
+Pass an absolute file path from a local desktop task or choose **Analyze local path** in Ocoos DB. The command writes a JSON report and prints a short receipt with the output path, file size and counts. Keep the database and report on the device. Include rows or report details in chat only when the user asks for that disclosure.
+
+On Apple Silicon macOS, invoke the packaged CLI from the application's Resources directory. Adjust the app location to match its installation.
+
+```sh
+"/Applications/Ocoos DB.app/Contents/Resources/ocoos-db" analyze-local "$HOME/Data/warehouse.sqlite" --table orders --output "$HOME/Data/orders-analysis.json"
+```
+
+On Windows x64, the unpacked ZIP contains **Ocoos DB CLI.cmd** alongside the desktop EXE. If using the self-extracting EXE, start it once and locate the matching CLI inside Ocoos DB's Portable directory under Local App Data. Use the launcher whose capabilities include local_analysis.
+
+```powershell
+& 'C:\Tools\Ocoos DB\Ocoos DB CLI.cmd' analyze-local 'D:\Data\warehouse.sqlite' --table orders --output 'D:\Data\orders-analysis.json'
+```
+
+- SQLite and DuckDB open in place in read-only mode. Parquet, CSV, TSV, JSON and JSONL use local temporary storage for staging, so leave disk space for the staged data.
+- A file with one table is profiled automatically. For multiple tables, supply the exact table name and schema when needed. Omitting the table gives a catalog.
+- A profile includes row counts and null counts by column. The default analyzes up to 10,000 rows and reports whether more rows exist. Use --limit 0 for a complete scan. Use --timeout to allow a longer SQLite scan in seconds.
+- For custom metrics in a native database, use export with a read-only SQL query and a local output file. The receipt is enough to report completion. Open database or report contents in the model context only at the user's direction.
+
 ## Inspect, analyze, and deliver
 
 ```sh

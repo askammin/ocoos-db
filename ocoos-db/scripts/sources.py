@@ -420,7 +420,7 @@ def stage_sqlite(db, path, kind, options):
 
 
 @contextmanager
-def open_file(path, options, *, source_kind=None):
+def open_file(path, options, *, source_kind=None, staging=None):
     kind = source_kind or identify(path)["format"]
     if kind not in DIRECT:
         raise DatabaseError(f"Format {kind!r} requires the matching provider. See references/data-workflows.md.")
@@ -433,7 +433,8 @@ def open_file(path, options, *, source_kind=None):
         config = {"autoinstall_known_extensions": "false", "autoload_known_extensions": "false"}
         if kind == "duckdb":
             config["enable_external_access"] = "false"
-        with closing(duckdb.connect(str(path) if kind == "duckdb" else ":memory:", read_only=kind == "duckdb", config=config)) as db:
+        location = path if kind == "duckdb" else staging / "input.duckdb" if staging else ":memory:"
+        with closing(duckdb.connect(str(location), read_only=kind == "duckdb", config=config)) as db:
             if kind == "parquet":
                 db.execute("CREATE TABLE data AS SELECT * FROM read_parquet(?)", [str(path)])
             elif kind in {"json", "jsonl"}:
@@ -445,7 +446,10 @@ def open_file(path, options, *, source_kind=None):
             db.execute("SET lock_configuration=true")
             yield DuckSource(db)
     else:
-        with closing(sqlite3.connect(":memory:")) as db:
+        location = staging / "input.sqlite" if staging else ":memory:"
+        with closing(sqlite3.connect(location)) as db:
+            if staging:
+                db.execute("PRAGMA temp_store=FILE")
             stage_sqlite(db, path, kind, options)
             yield SQLiteSource(db, options.timeout)
 

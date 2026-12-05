@@ -32,6 +32,20 @@ async function main() {
     assert.equal(products.verify.rows.length,14);
     assert.equal(products.verify.rows[0][1],'Avery Cole');
     assert.ok('h2' in products.capabilities.drivers);
+    assert.ok(products.capabilities.local_analysis.includes('sqlite'));
+    const reportPath = path.join(directory,'Local analysis.json');
+    await app.evaluate(({dialog}, filePath) => {
+      dialog.showSaveDialog = async () => ({canceled:false,filePath});
+    },reportPath);
+    await page.getByRole('button',{name:'Analyze local path',exact:true}).click();
+    await page.getByRole('textbox',{name:'File path'}).fill('"' + path.join(directory,'Ocoos Demo.sqlite') + '"');
+    await page.getByRole('textbox',{name:'Table name'}).fill('roster');
+    await page.getByRole('button',{name:'Save analysis report',exact:true}).click();
+    await page.getByText('14 rows analyzed. Report saved to Local analysis.json.',{exact:true}).waitFor();
+    const report = JSON.parse(fs.readFileSync(reportPath,'utf8'));
+    assert.equal(report.profile.rows_analyzed,14);
+    assert.ok(report.profile.complete);
+    assert.ok(!JSON.stringify(report).includes('Avery Cole'));
     await page.getByRole('button',{name:'Administration',exact:true}).click();
     await page.getByRole('heading',{name:'Database overview'}).waitFor();
     const native = await page.evaluate(async paths => {

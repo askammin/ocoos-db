@@ -12,6 +12,7 @@ if packages.is_dir():
     sys.path.insert(0, str(packages))
 
 from common import DatabaseError, json_string
+from local_analysis import FORMATS as LOCAL_ANALYSIS_FORMATS
 from operations import run
 
 
@@ -48,6 +49,17 @@ def parser():
     sub.add_parser("capabilities", help="Show local formats and bundled drivers")
     detect = sub.add_parser("detect", help="Identify database or dataset files")
     detect.add_argument("paths", nargs="+")
+    analysis = sub.add_parser("analyze-local", help="Analyze a local file and save a report")
+    analysis.add_argument("path")
+    analysis.add_argument("--output", "-o", required=True)
+    analysis.add_argument("--table", help="Choose an exact table name. A single table is selected automatically.")
+    analysis.add_argument("--schema", help="Choose the schema for a table.")
+    analysis.add_argument("--limit", type=int, default=10_000, help="Profile up to this many rows. Zero scans all rows.")
+    analysis.add_argument("--timeout", type=int, default=120, help="SQLite query timeout in seconds.")
+    analysis.add_argument("--kind", choices=sorted(LOCAL_ANALYSIS_FORMATS), help="Set the format when the file extension is ambiguous.")
+    analysis.add_argument("--encoding", help="Character encoding for CSV or TSV.")
+    analysis.add_argument("--delimiter", help="Single-character CSV or TSV delimiter.")
+    analysis.add_argument("--input-null", help="Input field value that represents NULL.")
     workflow = sub.add_parser("workflow", help="Run a saved JSON transformation workflow")
     workflow.add_argument("recipe", type=Path)
     restore = sub.add_parser("restore", help="Restore a native backup to a new file or empty database")
@@ -133,7 +145,7 @@ def run_cli(namespace):
     action = args.pop("action")
     if action == "rpc":
         return dispatch_json()
-    if action in {"detect", "capabilities"}:
+    if action in {"detect", "capabilities", "analyze-local"}:
         return run(action, args)
     if action == "workflow":
         return run(action, json.loads(args["recipe"].read_text(encoding="utf-8")))

@@ -15,6 +15,7 @@ from common import Column, DatabaseError, Dataset, bounded, identifier, json_str
 from database_admin import (LOCAL_BACKUPS, NATIVE_BACKUPS, administration, engine_name,
                             local_backup, local_restore, maintain)
 from jdbc import ConnectionSpec, append_jdbc, initialize, open_jdbc
+from local_analysis import FORMATS as LOCAL_ANALYSIS_FORMATS, analyze_local
 from ocr import LANGUAGES
 from server_backup import native_backup, native_restore
 from sources import identify, open_file, select_data, source_file, sqlite_reader
@@ -344,9 +345,14 @@ def run(action, args):
     if action == "capabilities":
         return {"formats": sorted(FORMATS), "drivers": installed_drivers(), "direct": ["SQLite", "DuckDB", "CSV", "TSV",
                 "JSON", "JSONL", "Parquet", "XLSX", "XLS", "XLSB", "ODS", "DBF", "PDF", "XML", "TXT", "PRN"],
-                "ocr_languages": list(LANGUAGES), "native_backups": NATIVE_BACKUPS}
+                "ocr_languages": list(LANGUAGES), "native_backups": NATIVE_BACKUPS,
+                "local_analysis": sorted(LOCAL_ANALYSIS_FORMATS)}
     if action == "detect":
         return [identify(path) for path in args["paths"]]
+    if action == "analyze-local":
+        options = SimpleNamespace(**{**_DEFAULTS, **{key: args[key] for key in ("encoding", "delimiter", "input_null")
+                                                     if args.get(key) is not None}})
+        return analyze_local(args, options)
     if action == "format":
         import sqlparse
         return {"sql": sqlparse.format(args["sql"], reindent=True, keyword_case="upper")}

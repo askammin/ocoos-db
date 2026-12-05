@@ -18,7 +18,7 @@ const executable = packaged
 const renderer = path.join(__dirname, 'index.html');
 const children = new Map();
 const allowedOperations = new Set([
-  'capabilities', 'detect', 'tables', 'describe', 'query', 'profile', 'explain', 'format',
+  'capabilities', 'analyze-local', 'detect', 'tables', 'describe', 'query', 'profile', 'explain', 'format',
   'export', 'transfer', 'schema-compare', 'compare', 'workflow', 'backup', 'restore', 'admin', 'maintenance', 'open-document', 'health', 'edit'
 ]);
 let mainWindow;
@@ -83,8 +83,14 @@ function runEngine(request) {
     return Promise.reject(new Error('Unknown database operation.'));
   }
   return new Promise((resolve, reject) => {
+    const env = pythonEnvironment();
+    let analysisTemp;
+    if (action === 'analyze-local') {
+      analysisTemp = fs.mkdtempSync(path.join(app.getPath('temp'), 'ocoos-db-'));
+      env.OCOOS_DB_ANALYSIS_TEMP = analysisTemp;
+    }
     const worker = spawn(executable, ['-s', '-B', path.join(engines, 'ocoos_db.py'), 'rpc'], {
-      cwd: app.getPath('userData'), windowsHide: true, env: pythonEnvironment(),
+      cwd: app.getPath('userData'), windowsHide: true, env,
       stdio: ['pipe', 'pipe', 'pipe']
     });
     children.set(id, worker);
@@ -105,8 +111,13 @@ function runEngine(request) {
       children.delete(id);
       reject(new Error('The bundled data engine could not start. ' + error.message));
     });
-    worker.on('close', (code, signal) => {
+    worker.on('close', async (code, signal) => {
       children.delete(id);
+      if (analysisTemp) {
+        await fsp.rm(analysisTemp, {recursive: true, force: true, maxRetries: 3}).catch(error => {
+          console.error('Could not remove analysis scratch files:', error.message);
+        });
+      }
       if (oversized) return reject(new Error('The preview is too large. Reduce the row limit or export directly.'));
       if (signal) return reject(new Error('Operation stopped. Check a transfer destination before retrying.'));
       try {

@@ -9,6 +9,7 @@ Use the Ocoos DB engine for database, report, OCR, preparation, backup, and rest
 
 ## Work from the source to the deliverable
 
+- When the user gives an authorized local path, run the bundled analyze-local command and save a new report on the device. Use this route for files over 10 GB. Keep the source and report on the device and return the receipt and path. Follow [local file analysis](references/data-workflows.md#local-file-analysis) for Mac and Windows launchers and for local custom queries.
 - Identify the exact file engine and supported adapter. Use `detect` for uncertain extensions and `tables` and `describe` for catalog inspection. Work on the files or connections authorized by the user.
 - For scanned documents use `ocr` or choose the PDF extraction mode. Set pages, languages, rotation, and column boundaries as needed. Check sample rows, totals, and recognition confidence against the pages. See [native backup and OCR](references/backup-and-ocr.md) for commands and coverage.
 - Use read-only SELECT access for analysis. Determine table grain, types, keys, missing data, and join rules. Use `profile`, `compare`, or `schema-compare` for observed differences and label bounded previews.
