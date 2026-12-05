@@ -46,6 +46,18 @@ async function main() {
     assert.equal(report.profile.rows_analyzed,14);
     assert.ok(report.profile.complete);
     assert.ok(!JSON.stringify(report).includes('Avery Cole'));
+    const secondSource = path.join(directory,'Second local file.sqlite');
+    const batchPath = path.join(directory,'Local batch.json');
+    fs.copyFileSync(path.join(directory,'Ocoos Demo.sqlite'),secondSource);
+    await app.evaluate(({dialog}, filePath) => {
+      dialog.showSaveDialog = async () => ({canceled:false,filePath});
+    },batchPath);
+    await page.getByRole('button',{name:'Analyze local path',exact:true}).click();
+    await page.getByRole('textbox',{name:'File paths'}).fill([path.join(directory,'Ocoos Demo.sqlite'),secondSource].join('\n'));
+    await page.getByRole('textbox',{name:'Table name'}).fill('roster');
+    await page.getByRole('button',{name:'Save analysis report',exact:true}).click();
+    await page.getByText('28 rows analyzed. Report saved to Local batch.json.',{exact:true}).waitFor();
+    assert.equal(JSON.parse(fs.readFileSync(batchPath,'utf8')).source_count,2);
     await page.getByRole('button',{name:'Administration',exact:true}).click();
     await page.getByRole('heading',{name:'Database overview'}).waitFor();
     const native = await page.evaluate(async paths => {

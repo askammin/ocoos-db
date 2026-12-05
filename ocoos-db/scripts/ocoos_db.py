@@ -50,7 +50,7 @@ def parser():
     detect = sub.add_parser("detect", help="Identify database or dataset files")
     detect.add_argument("paths", nargs="+")
     analysis = sub.add_parser("analyze-local", help="Analyze a local file and save a report")
-    analysis.add_argument("path")
+    analysis.add_argument("paths", nargs="+", metavar="PATH")
     analysis.add_argument("--output", "-o", required=True)
     analysis.add_argument("--table", help="Choose an exact table name. A single table is selected automatically.")
     analysis.add_argument("--schema", help="Choose the schema for a table.")

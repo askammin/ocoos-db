@@ -1015,18 +1015,19 @@ async function report(task) {
 function analyzePathDialog() {
   const selected = currentSource()?.path || '';
   showDialog('Analyze local path',
-    input('File path', 'source_path', selected, 'required spellcheck="false" autocomplete="off"', true) +
+    '<label class="field wide"><span>File paths</span><textarea name="source_paths" required rows="3" spellcheck="false">' +
+    escape(selected) + '</textarea></label>' +
     '<div class="form-grid">' + input('Table name', 'table', '', 'placeholder="Optional"') +
     input('Schema', 'schema', '', 'placeholder="Optional"') + '</div>' +
     '<label class="input-check"><input type="checkbox" name="complete"> Analyze all rows in the selected table</label>' +
-    '<p>With multiple tables, leave the table blank to list them. The report is saved on this computer.</p>',
+    '<p>Enter one path per line. Leave the table blank to list tables in a database with several tables.</p>',
     'Save analysis report', async values => {
-      const source = values.source_path.trim().replace(/^"(.+)"$/, '$1');
-      if (!source) throw Error('Enter a local file path.');
-      const stem = pathName(source).replace(/\.[^.]+$/, '') || 'ocoos';
+      const paths = values.source_paths.split('\n').map(value => value.trim().replace(/^"(.+)"$/, '$1')).filter(Boolean);
+      if (!paths.length) throw Error('Enter at least one local file path.');
+      const stem = paths.length === 1 ? pathName(paths[0]).replace(/\.[^.]+$/, '') || 'ocoos' : 'ocoos-files';
       const output = await api.save({title:'Save local analysis',file:stem+'-analysis.json',ext:'json'});
       if (!output) return false;
-      const result = await run('analyze-local', {path:source,output,table:values.table.trim() || undefined,
+      const result = await run('analyze-local', {paths,output,table:values.table.trim() || undefined,
         schema:values.schema.trim() || undefined,limit:values.complete === 'on' ? 0 : 10000,
         timeout:values.complete === 'on' ? 3600 : 120}, 'Analyzing local file…');
       const description = result.rows_analyzed == null

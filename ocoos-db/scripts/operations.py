@@ -346,7 +346,7 @@ def run(action, args):
         return {"formats": sorted(FORMATS), "drivers": installed_drivers(), "direct": ["SQLite", "DuckDB", "CSV", "TSV",
                 "JSON", "JSONL", "Parquet", "XLSX", "XLS", "XLSB", "ODS", "DBF", "PDF", "XML", "TXT", "PRN"],
                 "ocr_languages": list(LANGUAGES), "native_backups": NATIVE_BACKUPS,
-                "local_analysis": sorted(LOCAL_ANALYSIS_FORMATS)}
+                "local_analysis": sorted(LOCAL_ANALYSIS_FORMATS), "local_analysis_batch": True}
     if action == "detect":
         return [identify(path) for path in args["paths"]]
     if action == "analyze-local":

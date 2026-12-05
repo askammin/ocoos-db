@@ -44,26 +44,14 @@ def profile_table(reader, table, limit):
     }
 
 
-def analyze_local(args, options):
-    path = source_file(args["path"])
+def analyze_file(path, args, options, limit):
     detected = identify(path)["format"]
     kind = args.get("kind") or detected
     if kind not in FORMATS:
         raise DatabaseError(
             f"Local profiling supports SQLite, DuckDB, CSV, TSV, Parquet, JSON and JSONL. "
-            f"Detected {detected!r}. Use the matching file or database adapter."
+            f"Detected {detected!r} for {path.name!r}. Use the matching file or database adapter."
         )
-    output = safe_destination(args["output"], path)
-    if output.suffix.lower() != ".json":
-        raise DatabaseError("Save the local analysis as a new .json file.")
-    if output.exists():
-        raise DatabaseError("Choose a new file for the local analysis report.")
-    limit = int(args.get("limit", 10_000))
-    if not 0 <= limit <= 2**63 - 1:
-        raise DatabaseError("Choose a nonnegative row limit. Zero analyzes all rows.")
-    options.timeout = int(args.get("timeout", options.timeout))
-    if not 1 <= options.timeout <= 86_400:
-        raise DatabaseError("Choose a read timeout between 1 and 86,400 seconds.")
     source_bytes = path.stat().st_size
     with ExitStack() as stack:
         staging = None
@@ -74,15 +62,46 @@ def analyze_local(args, options):
         tables = reader.tables(args.get("schema"))
         table = select_table(tables, args.get("table"))
         profile = profile_table(reader, table, limit) if table else None
-    report = {
+    return {
         "source": {"path": str(path), "format": kind, "bytes": source_bytes},
         "tables": tables,
         "profile": profile,
     }
+
+
+def analyze_local(args, options):
+    locations = args.get("paths") or [args.get("path")]
+    if not all(locations):
+        raise DatabaseError("Provide one or more local file paths.")
+    paths = [source_file(location) for location in locations]
+    if len(set(paths)) != len(paths):
+        raise DatabaseError("Provide each source file once.")
+    for path in paths:
+        output = safe_destination(args["output"], path)
+    if output.suffix.lower() != ".json":
+        raise DatabaseError("Save the local analysis as a new .json file.")
+    if output.exists():
+        raise DatabaseError("Choose a new file for the local analysis report.")
+    limit = int(args.get("limit", 10_000))
+    if not 0 <= limit <= 2**63 - 1:
+        raise DatabaseError("Choose a nonnegative row limit. Zero analyzes all rows.")
+    options.timeout = int(args.get("timeout", options.timeout))
+    if not 1 <= options.timeout <= 86_400:
+        raise DatabaseError("Choose a read timeout between 1 and 86,400 seconds.")
+    reports = [analyze_file(path, args, options, limit) for path in paths]
+    profiles = [report["profile"] for report in reports if report["profile"] is not None]
+    overview = {
+        "source_bytes": sum(report["source"]["bytes"] for report in reports),
+        "table_count": sum(len(report["tables"]) for report in reports),
+        "rows_analyzed": sum(profile["rows_analyzed"] for profile in profiles) if profiles else None,
+        "complete": len(profiles) == len(reports) and all(profile["complete"] for profile in profiles) if profiles else None,
+    }
+    if len(reports) == 1:
+        report = reports[0]
+        fields = {"source_format": report["source"]["format"], **overview}
+    else:
+        fields = {"source_count": len(reports), **overview}
+        report = {**fields, "sources": reports}
     with publish_file(output) as pending:
         pending.write_text(json_string(report, indent=2) + "\n", encoding="utf-8")
-    return receipt(
-        output, source_format=kind, source_bytes=source_bytes, table_count=len(tables),
-        rows_analyzed=profile["rows_analyzed"] if profile else None,
-        complete=profile["complete"] if profile else None,
-    )
+    return receipt(output, **fields)
