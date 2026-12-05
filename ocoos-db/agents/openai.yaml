@@ -1,7 +1,7 @@
 interface:
   display_name: "Ocoos DB"
   short_description: "Scan, analyze, back up and restore data"
-  icon_small: "./assets/beaver.png"
-  icon_large: "./assets/beaver.png"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
   brand_color: "#A38BFA"
   default_prompt: "Use $ocoos-db to extract scanned tables, verify the data, and export the result."
