@@ -56,6 +56,9 @@ jobs:
           python build/demo_scan.py .work/desktop-scan.pdf
           $env:OCOOS_SCAN_FIXTURE = (Resolve-Path '.work/desktop-scan.pdf').Path
           node tests/test_desktop.cjs (Resolve-Path 'dist/windows/Ocoos DB.exe').Path
+      - name: Analyze one 50 GiB local SQLite file
+        shell: pwsh
+        run: python build/check_large_file.py (Resolve-Path 'dist/windows/Ocoos DB CLI.cmd').Path --single-only
       - shell: pwsh
         run: |
           $env:OCOOS_DB_USER_DATA = Join-Path $env:RUNNER_TEMP 'ocoos-launcher-test'

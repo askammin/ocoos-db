@@ -1,4 +1,5 @@
-"""Exercise the packaged local agent on a real 10 GiB+ synthetic SQLite file."""
+"""Exercise the packaged local agent on populated and sparse large SQLite files."""
+import argparse
 import hashlib
 import json
 import os
@@ -96,8 +97,36 @@ def check_batch(launcher):
         assert before == [(source.stat().st_size, source.stat().st_mtime_ns) for source in sources]
         print(f"Verified two 20 GiB files in a 50 GiB local batch on {sys.platform}.", flush=True)
 
-def main():
-    launcher = Path(sys.argv[1]).resolve(strict=True)
+def check_single_file(launcher):
+    with TemporaryDirectory(prefix="ocoos-single-50-gib-") as folder:
+        directory = Path(folder)
+        path = directory / "Single 50 GiB café.sqlite"
+        output = directory / "Single-file report.json"
+        sparse_database(path, 50)
+        before = path.stat()
+        assert before.st_size == 50 * 1024**3
+        result = subprocess.run(
+            [str(launcher), "analyze-local", str(path), "--table", "Large Sample",
+             "--limit", "0", "--output", str(output)],
+            capture_output=True, text=True, encoding="utf-8", timeout=120,
+        )
+        if result.returncode:
+            raise SystemExit(result.stderr)
+        receipt = json.loads(result.stdout)
+        report_bytes = output.read_bytes()
+        report = json.loads(report_bytes)
+        assert receipt["source_format"] == "sqlite" and receipt["source_bytes"] == before.st_size
+        assert receipt["rows_analyzed"] == 2 and receipt["complete"]
+        assert Path(report["source"]["path"]) == path.resolve()
+        assert report["profile"]["columns"][1]["nulls"] == 1
+        assert receipt["sha256"] == hashlib.sha256(report_bytes).hexdigest()
+        assert "Large Sample" not in result.stdout and b"RAW-FIXTURE-VALUE" not in report_bytes
+        after = path.stat()
+        assert (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns)
+        print(f"Verified one 50 GiB sparse SQLite file ({before.st_size:,} bytes) on {sys.platform}.", flush=True)
+
+
+def check_populated_file(launcher):
     with TemporaryDirectory(prefix="ocoos-large-file-") as folder:
         directory = Path(folder)
         path = directory / "Local Swiss data - café.sqlite"
@@ -133,6 +162,17 @@ def main():
         print(f"Verified {row_count} rows on {sys.platform}. The report stayed local and stdout contained only a receipt.")
 
 
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path)
+    parser.add_argument("--single-only", action="store_true", help="Test just the single 50 GiB file.")
+    args = parser.parse_args()
+    launcher = args.launcher.resolve(strict=True)
+    if not args.single_only:
+        check_populated_file(launcher)
+        check_batch(launcher)
+    check_single_file(launcher)
+
+
 if __name__ == "__main__":
     main()
-    check_batch(Path(sys.argv[1]).resolve(strict=True))

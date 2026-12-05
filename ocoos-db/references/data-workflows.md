@@ -18,7 +18,7 @@ On Windows x64, the unpacked ZIP contains **Ocoos DB CLI.cmd** alongside the des
 & 'C:\Tools\Ocoos DB\Ocoos DB CLI.cmd' analyze-local 'D:\Data\warehouse.sqlite' --table orders --output 'D:\Data\orders-analysis.json'
 ```
 
-- Pass several paths to the same command to analyze them as a batch and write one report. The same table and schema options apply to each input. The desktop app accepts one path per line. Release tests cover 20 GiB files and a 50 GiB batch.
+- Pass several paths to the same command to analyze them as a batch and write one report. The same table and schema options apply to each input. The desktop app accepts one path per line. For one 50 GB SQLite file, pass its path as a single input. Verification covers a single 50 GiB SQLite database as well as a 50 GiB batch.
 - SQLite and DuckDB open in place in read-only mode. Parquet, CSV, TSV, JSON and JSONL use local temporary storage for staging, so leave disk space for the staged data.
 - A file with one table is profiled automatically. For multiple tables, supply the exact table name and schema when needed. Omitting the table gives a catalog.
 - A profile includes row counts and null counts by column. The default analyzes up to 10,000 rows and reports whether more rows exist. Use --limit 0 for a complete scan. Use --timeout to allow a longer SQLite scan in seconds.
