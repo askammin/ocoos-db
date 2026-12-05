@@ -251,15 +251,29 @@ class DuckSource:
         return Dataset(columns, rows)
 
 
+@contextmanager
+def delimited_input(path, kind, options):
+    open_text = gzip.open if path.suffix.lower() == ".gz" else open
+    delimiter = options.delimiter or ("\t" if kind == "tsv" else ",")
+    with open_text(path, "rt", newline="", encoding=options.encoding) as file:
+        rows = csv.reader(file, delimiter=delimiter, strict=True)
+        yield next(rows, []), rows
+
+
+def checked_rows(names, rows):
+    for number, row in enumerate(rows, 2):
+        if len(row) != len(names):
+            raise DatabaseError(f"Record {number:,} has {len(row)} fields. Expected {len(names)}.")
+        yield row
+
+
 def create_input_table(db, names, rows, null=None):
     require_names(names, case_sensitive=False)
     db.execute("CREATE TABLE data (" + ", ".join(map(identifier, names)) + ")")
     placeholders = ", ".join("?" for _ in names)
 
     def convert():
-        for number, row in enumerate(rows, 2):
-            if len(row) != len(names):
-                raise DatabaseError(f"Record {number:,} has {len(row)} fields. Expected {len(names)}.")
+        for row in checked_rows(names, rows):
             yield tuple(None if null is not None and value == null else sqlite_value(value) for value in row)
 
     for batch in blocks(convert()):
@@ -368,11 +382,8 @@ def stage_xml(db, path):
 
 def stage_sqlite(db, path, kind, options):
     if kind in {"csv", "tsv"}:
-        open_text = gzip.open if path.suffix.lower() == ".gz" else open
-        delim = options.delimiter or ("\t" if kind == "tsv" else ",")
-        with open_text(path, "rt", newline="", encoding=options.encoding) as file:
-            reader = csv.reader(file, delimiter=delim, strict=True)
-            create_input_table(db, next(reader, []), reader, options.input_null)
+        with delimited_input(path, kind, options) as (names, rows):
+            create_input_table(db, names, rows, options.input_null)
     elif kind == "xlsx":
         from openpyxl import load_workbook
 
@@ -433,15 +444,23 @@ def open_file(path, options, *, source_kind=None, staging=None):
         config = {"autoinstall_known_extensions": "false", "autoload_known_extensions": "false"}
         if kind == "duckdb":
             config["enable_external_access"] = "false"
-        location = path if kind == "duckdb" else staging / "input.duckdb" if staging else ":memory:"
-        with closing(duckdb.connect(str(location), read_only=kind == "duckdb", config=config)) as db:
+        if kind == "parquet":
+            config["enable_external_file_cache"] = "false"
+        if kind == "duckdb":
+            location = str(path)
+        elif kind in {"json", "jsonl"} and staging:
+            location = str(staging / "input.duckdb")
+        else:
+            location = ":memory:"
+        with closing(duckdb.connect(location, read_only=kind == "duckdb", config=config)) as db:
             if kind == "parquet":
-                db.execute("CREATE TABLE data AS SELECT * FROM read_parquet(?)", [str(path)])
+                db.execute("SET allowed_paths = ?", [[str(path)]])
+                db.execute("SET enable_external_access=false")
+                db.read_parquet(str(path)).create_view("data")
             elif kind in {"json", "jsonl"}:
                 db.execute("LOAD json")
                 mode = "newline_delimited" if kind == "jsonl" else "auto"
                 db.execute("CREATE TABLE data AS SELECT * FROM read_json_auto(?, format=?)", [str(path), mode])
-            if kind != "duckdb":
                 db.execute("SET enable_external_access=false")
             db.execute("SET lock_configuration=true")
             yield DuckSource(db)

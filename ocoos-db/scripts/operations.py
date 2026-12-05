@@ -15,7 +15,7 @@ from common import Column, DatabaseError, Dataset, bounded, identifier, json_str
 from database_admin import (LOCAL_BACKUPS, NATIVE_BACKUPS, administration, engine_name,
                             local_backup, local_restore, maintain)
 from jdbc import ConnectionSpec, append_jdbc, initialize, open_jdbc
-from local_analysis import FORMATS as LOCAL_ANALYSIS_FORMATS, analyze_local
+from local_analysis import FORMATS as LOCAL_ANALYSIS_FORMATS, IN_PLACE_FORMATS, analyze_local
 from ocr import LANGUAGES
 from server_backup import native_backup, native_restore
 from sources import identify, open_file, select_data, source_file, sqlite_reader
@@ -346,7 +346,8 @@ def run(action, args):
         return {"formats": sorted(FORMATS), "drivers": installed_drivers(), "direct": ["SQLite", "DuckDB", "CSV", "TSV",
                 "JSON", "JSONL", "Parquet", "XLSX", "XLS", "XLSB", "ODS", "DBF", "PDF", "XML", "TXT", "PRN"],
                 "ocr_languages": list(LANGUAGES), "native_backups": NATIVE_BACKUPS,
-                "local_analysis": sorted(LOCAL_ANALYSIS_FORMATS), "local_analysis_batch": True}
+                "local_analysis": sorted(LOCAL_ANALYSIS_FORMATS), "local_analysis_in_place": sorted(IN_PLACE_FORMATS),
+                "local_analysis_batch": True}
     if action == "detect":
         return [identify(path) for path in args["paths"]]
     if action == "analyze-local":

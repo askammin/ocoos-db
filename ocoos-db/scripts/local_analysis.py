@@ -4,11 +4,12 @@ from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from common import DatabaseError, identifier, json_string, publish_file, receipt, safe_destination
-from sources import identify, open_file, source_file
+from common import DatabaseError, identifier, json_string, publish_file, receipt, require_names, safe_destination
+from sources import checked_rows, delimited_input, identify, open_file, source_file
 
 
-FORMATS = frozenset({"sqlite", "duckdb", "csv", "tsv", "parquet", "json", "jsonl"})
+IN_PLACE_FORMATS = frozenset({"sqlite", "duckdb", "csv", "tsv", "parquet"})
+FORMATS = IN_PLACE_FORMATS | {"json", "jsonl"}
 
 
 def select_table(tables, name):
@@ -44,6 +45,41 @@ def profile_table(reader, table, limit):
     }
 
 
+def profile_delimited(path, kind, args, options, limit):
+    if args.get("schema") not in (None, "main"):
+        raise DatabaseError("Delimited files use the main schema.")
+    tables = [{"schema": "main", "name": "data", "kind": "table"}]
+    select_table(tables, args.get("table"))
+    with delimited_input(path, kind, options) as (names, records):
+        require_names(names, case_sensitive=False)
+        missing = [0] * len(names)
+        count, complete = 0, True
+        for row in checked_rows(names, records):
+            if limit and count == limit:
+                complete = False
+                break
+            count += 1
+            if options.input_null is not None:
+                for index, value in enumerate(row):
+                    missing[index] += value == options.input_null
+    return tables, {
+        "name": "data", "schema": "main", "rows_analyzed": count, "complete": complete,
+        "columns": [{"name": name, "type": None, "nulls": nulls} for name, nulls in zip(names, missing)],
+    }
+
+
+def profile_database(path, kind, args, options, limit):
+    with ExitStack() as stack:
+        staging = None
+        if kind in {"json", "jsonl"}:
+            directory = os.environ.get("OCOOS_DB_ANALYSIS_TEMP") or None
+            staging = Path(stack.enter_context(TemporaryDirectory(prefix="ocoos-db-analysis-", dir=directory)))
+        reader = stack.enter_context(open_file(path, options, source_kind=kind, staging=staging))
+        tables = reader.tables(args.get("schema"))
+        table = select_table(tables, args.get("table"))
+        return tables, profile_table(reader, table, limit) if table else None
+
+
 def analyze_file(path, args, options, limit):
     detected = identify(path)["format"]
     kind = args.get("kind") or detected
@@ -53,15 +89,10 @@ def analyze_file(path, args, options, limit):
             f"Detected {detected!r} for {path.name!r}. Use the matching file or database adapter."
         )
     source_bytes = path.stat().st_size
-    with ExitStack() as stack:
-        staging = None
-        if kind not in {"sqlite", "duckdb"}:
-            directory = os.environ.get("OCOOS_DB_ANALYSIS_TEMP") or None
-            staging = Path(stack.enter_context(TemporaryDirectory(prefix="ocoos-db-analysis-", dir=directory)))
-        reader = stack.enter_context(open_file(path, options, source_kind=kind, staging=staging))
-        tables = reader.tables(args.get("schema"))
-        table = select_table(tables, args.get("table"))
-        profile = profile_table(reader, table, limit) if table else None
+    if kind in {"csv", "tsv"}:
+        tables, profile = profile_delimited(path, kind, args, options, limit)
+    else:
+        tables, profile = profile_database(path, kind, args, options, limit)
     return {
         "source": {"path": str(path), "format": kind, "bytes": source_bytes},
         "tables": tables,

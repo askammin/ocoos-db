@@ -6,7 +6,7 @@ on:
       tag:
         description: Existing draft release tag
         required: true
-        default: v0.3.1
+        default: v0.3.2
 
 permissions:
   contents: read
@@ -44,6 +44,7 @@ jobs:
           "dist/mac/Ocoos DB.app/Contents/Resources/ocoos-db" ocr .work/release-scan.pdf --output .work/release-scan.csv
           grep -q "Ada Martin" .work/release-scan.csv
           python build/check_large_file.py "dist/mac/Ocoos DB.app/Contents/Resources/ocoos-db"
+          python build/check_large_formats.py "dist/mac/Ocoos DB.app/Contents/Resources/ocoos-db" --gib 1
           "dist/mac/Ocoos DB.app/Contents/Resources/ocoos-db" query "dist/mac/Ocoos DB.app/Contents/Resources/runtime/demo.sqlite" --table roster --limit 1
       - name: Upload Mac download
         env:
@@ -90,6 +91,9 @@ jobs:
           $env:OCOOS_SCAN_FIXTURE = (Resolve-Path '.work/release-scan.pdf').Path
           node tests/test_desktop.cjs (Resolve-Path 'dist/windows/Ocoos DB.exe').Path
           python build/check_large_file.py (Resolve-Path 'dist/windows/Ocoos DB CLI.cmd').Path
+      - name: Analyze single 50 GiB DuckDB, CSV, and Parquet files
+        shell: pwsh
+        run: python build/check_large_formats.py (Resolve-Path 'dist/windows/Ocoos DB CLI.cmd').Path
       - name: Upload Windows downloads
         env:
           GH_TOKEN: ${{ github.token }}

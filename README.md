@@ -11,7 +11,7 @@ Ocoos DB is an offline desktop workbench for database exploration, SQL, data pre
 
 Open the sample to explore data immediately. Choose **Open file** for a local source or **Connect** for a database server. The apps include Python, DuckDB, SQLite, Java, six standalone JDBC drivers, and offline OCR for English, German, French, Italian and Spanish. Internet access is unnecessary for local data. A server connection uses your network and the specified server credentials. Connection passwords stay in the running desktop session. Query history stays on the device and can be cleared in **Saved**.
 
-Paste one or more paths into **Analyze local path**. Verification covers a single 50 GiB SQLite file as well as a 50 GiB batch. SQLite and DuckDB files open in place. The report and any temporary data stay on the device. The local Codex agent can run the same analysis from a path on Mac and Windows. See the [local file workflow](ocoos-db/references/data-workflows.md#local-file-analysis).
+Paste one or more paths into **Analyze local path**. SQLite, DuckDB, CSV, and Parquet files can be analyzed individually at 50 GiB. Native databases open read-only, CSV streams, and Parquet is queried directly. The report and any temporary data stay on the device. The local Codex agent can run the same analysis from a path on Mac and Windows. See the [local file workflow](ocoos-db/references/data-workflows.md#local-file-analysis).
 
 ## Workbench
 

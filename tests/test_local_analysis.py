@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -27,7 +28,8 @@ class LocalAnalysis(unittest.TestCase):
         call = subprocess.run(
             [sys.executable, "-B", str(CLI), "analyze-local", str(source),
              "--output", str(output or self.report), *map(str, args)],
-            capture_output=True, text=True, encoding="utf-8"
+            capture_output=True, text=True, encoding="utf-8",
+            env={**os.environ, "OCOOS_DB_ANALYSIS_TEMP": str(self.folder / "unused-staging")},
         )
         self.assertEqual(call.returncode, 0 if good else 1, call.stderr)
         if good:
@@ -72,14 +74,16 @@ class LocalAnalysis(unittest.TestCase):
                                 output=self.folder / "table.json")
         self.assertEqual(selected["rows_analyzed"], 2)
 
-    def test_disk_backed_csv_and_parquet(self):
+    def test_csv_and_parquet_analyze_without_staging(self):
         import duckdb
 
         csv = self.folder / "Sample file.csv"
-        csv.write_text("id,note\n0001,hello\n0002,N/A\n", encoding="utf-8")
+        csv.write_text('id,note,marker\n0001,"hello,\nworld",N/A\n0002,,present\n', encoding="utf-8")
         self.analyze(csv, "--input-null", "N/A")
         report = json.loads(self.report.read_text(encoding="utf-8"))
-        self.assertEqual(report["profile"]["columns"][1]["nulls"], 1)
+        self.assertEqual(report["profile"]["rows_analyzed"], 2)
+        self.assertEqual([column["nulls"] for column in report["profile"]["columns"]], [0, 0, 1])
+        self.assertNotIn("world", self.report.read_text(encoding="utf-8"))
         parquet = self.folder / "Sample file.parquet"
         with closing(duckdb.connect()) as db:
             db.sql("SELECT 1 AS id, 'example' AS note UNION ALL SELECT 2, NULL").write_parquet(str(parquet))
@@ -87,3 +91,20 @@ class LocalAnalysis(unittest.TestCase):
         self.assertEqual(result["source_format"], "parquet")
         self.assertFalse(result["complete"])
         self.assertEqual(result["rows_analyzed"], 1)
+
+    def test_parquet_queries_can_only_open_the_selected_file(self):
+        import duckdb
+
+        selected, unselected = (self.folder / name for name in ("Report café.parquet", "Other.parquet"))
+        with closing(duckdb.connect()) as db:
+            db.sql("SELECT 47 AS id").write_parquet(str(selected))
+            db.sql("SELECT 94 AS id").write_parquet(str(unselected))
+        command = [sys.executable, "-B", str(CLI), "query", str(selected), "--sql"]
+        allowed = subprocess.run([*command, "SELECT id FROM data"], check=True,
+                                 capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(json.loads(allowed.stdout)["rows"], [[47]])
+        other = unselected.as_posix().replace("'", "''")
+        blocked = subprocess.run([*command, f"SELECT id FROM read_parquet('{other}')"],
+                                 capture_output=True, text=True, encoding="utf-8")
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("Permission Error", blocked.stderr)
